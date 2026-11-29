@@ -85,6 +85,7 @@ class TvPlayer(
     }
 
     private fun buildExo(): ExoPlayer {
+        if (repo.prefs.softwareVideoUntil > System.currentTimeMillis()) softwareVideo = true
         val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
         if (softwareVideo) renderers.setMediaCodecSelector(SOFTWARE_VIDEO_FIRST)
         return ExoPlayer.Builder(ctx, renderers)
@@ -113,6 +114,7 @@ class TvPlayer(
     private fun switchToSoftwareVideo() {
         Log.w(TAG, "Video decoder hung on ${channel?.id}; switching to software decoding")
         softwareVideo = true
+        repo.prefs.softwareVideoUntil = System.currentTimeMillis() + SOFTWARE_VIDEO_FOR
         val old = exo
         old.removeListener(ownListener)
         outsideListeners.forEach { old.removeListener(it) }
@@ -124,10 +126,29 @@ class TvPlayer(
         try { old.release() } catch (e: Exception) { Log.w(TAG, "Releasing the stuck player", e) }
     }
 
-    /** The picture has never started while the sound got ready: the decoder hang described above. */
-    private fun videoDecoderHung(): Boolean =
-        !softwareVideo && !streamPlayed && exo.currentManifest != null && exo.audioFormat != null && exo.videoFormat == null &&
-            exo.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+    /**
+     * The player's own thread is stuck inside the system's codec code: the hang described above. Its state
+     * can't be asked, since a stuck thread never reports back, so where it is waiting is checked instead.
+     */
+    private fun videoDecoderHung(): Boolean {
+        if (softwareVideo || streamPlayed) return false
+        val stack = exo.playbackLooper.thread.stackTrace
+        return stack.take(12).any { it.className == "android.media.MediaCodec" }
+    }
+
+    /** Swaps in software decoding and starts the current source again, if the decoder has hung. */
+    private fun recoverFromHungDecoder(): Boolean {
+        val stream = queue.getOrNull(attempt) ?: return false
+        if (!videoDecoderHung()) return false
+        switchToSoftwareVideo()
+        channel?.let { state = TuneState.Connecting(it, attempt + 1, queue.size) }
+        play(stream)
+        arm(CONNECT_TIMEOUT)
+        return true
+    }
+
+    /** A codec starts in well under a second, so a few seconds stuck in one is a hang, not a slow start. */
+    private val hangCheck = Runnable { recoverFromHungDecoder() }
 
     private val handler = Handler(Looper.getMainLooper())
     private var queue: List<StreamInfo> = emptyList()
@@ -163,14 +184,7 @@ class TvPlayer(
         private set(v) { if (field != v) { field = v; onBreakChanged() } }
 
     private val watchdog = Runnable {
-        val stream = queue.getOrNull(attempt)
-        if (stream != null && videoDecoderHung()) {
-            switchToSoftwareVideo()
-            channel?.let { state = TuneState.Connecting(it, attempt + 1, queue.size) }
-            play(stream)
-            arm(CONNECT_TIMEOUT)
-            return@Runnable
-        }
+        if (recoverFromHungDecoder()) return@Runnable
         lastError = howFarItGot()
         Log.i(TAG, "Timed out on ${channel?.id}, attempt $attempt, played=$streamPlayed: $lastError")
         if (!streamPlayed) fetchOnePiece(failures.size)
@@ -279,6 +293,7 @@ class TvPlayer(
                 when (s) {
                     Player.STATE_READY -> {
                         handler.removeCallbacks(watchdog)
+                        handler.removeCallbacks(hangCheck)
                         everPlayed = true
                         streamPlayed = true
                         val stream = queue.getOrNull(attempt) ?: return
@@ -384,6 +399,7 @@ class TvPlayer(
 
     private fun arm(ms: Long) {
         handler.removeCallbacks(watchdog)
+        handler.removeCallbacks(hangCheck)
         handler.postDelayed(watchdog, ms)
     }
 
@@ -409,6 +425,7 @@ class TvPlayer(
     /** The guide and bar channels have no stream, so it's "on" with the player idle. Not a failure, so never marked dead. */
     private fun playNothing(ch: Channel) {
         handler.removeCallbacks(watchdog)
+        handler.removeCallbacks(hangCheck)
         onBreak = false
         queue = emptyList()
         attempt = -1
@@ -429,6 +446,7 @@ class TvPlayer(
         val s = queue.getOrNull(attempt)
         if (s == null) {
             handler.removeCallbacks(watchdog)
+            handler.removeCallbacks(hangCheck)
             exo.stop()
             exo.clearMediaItems()
             if (everPlayed) handler.postDelayed(retryAfterFailure, RETRY_DELAY) else repo.setDead(ch.id, true)
@@ -441,6 +459,8 @@ class TvPlayer(
     }
 
     private fun play(s: StreamInfo) {
+        handler.removeCallbacks(hangCheck)
+        if (!softwareVideo) handler.postDelayed(hangCheck, HANG_CHECK_AFTER)
         onBreak = false
         segmentIsFiller.clear()
         startedAt = SystemClock.uptimeMillis()
@@ -477,6 +497,7 @@ class TvPlayer(
 
     fun stop() {
         handler.removeCallbacks(watchdog)
+        handler.removeCallbacks(hangCheck)
         handler.removeCallbacks(retryAfterFailure)
         channel = null
         onBreak = false
@@ -487,6 +508,7 @@ class TvPlayer(
 
     fun release() {
         handler.removeCallbacks(watchdog)
+        handler.removeCallbacks(hangCheck)
         handler.removeCallbacks(freezeCheck)
         handler.removeCallbacks(retryAfterFailure)
         channel = null
@@ -506,13 +528,16 @@ class TvPlayer(
     private companion object {
         const val TAG = "TvPlayer"
 
-        /** Kept for as long as the app runs, since a hung decoder stays hung until the device restarts. */
+        /** Set once the hardware decoder has hung; also remembered for a day in [Prefs.softwareVideoUntil]. */
         var softwareVideo = false
 
         val SOFTWARE_VIDEO_FIRST = MediaCodecSelector { mime, secure, tunneling ->
             val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
             if (MimeTypes.isVideo(mime)) all.sortedBy { !it.softwareOnly } else all
         }
+        const val HANG_CHECK_AFTER = 6_000L
+        /** A hung decoder stays hung until the device restarts, which a bar's TV rarely does. */
+        const val SOFTWARE_VIDEO_FOR = 24 * 60 * 60_000L
         const val CONNECT_TIMEOUT = 15_000L
         const val STALL_TIMEOUT = 25_000L
         const val REBUFFER_TIMEOUT = 10_000L

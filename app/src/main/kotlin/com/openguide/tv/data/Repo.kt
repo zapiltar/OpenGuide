@@ -65,6 +65,10 @@ class Prefs(ctx: Context) {
     var sourceCheckAt: Long
         get() = p.getLong("source_check_at", 0)
         set(v) = p.edit().putLong("source_check_at", v).apply()
+    /** Until when to decode video in software, after this device's hardware decoder hung. */
+    var softwareVideoUntil: Long
+        get() = p.getLong("software_video_until", 0)
+        set(v) = p.edit().putLong("software_video_until", v).apply()
     /** For remotes with no channel buttons. */
     var dpadChangesChannel: Boolean
         get() = p.getBoolean("dpad_surf", false)
