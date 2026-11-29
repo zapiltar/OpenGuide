@@ -269,6 +269,10 @@ class BarLogicTest {
         assertEquals("video decoder failed [4001]", streamFailureReason(4001))
         assertEquals("this device can't play it [4005]", streamFailureReason(4005))
         assertEquals("sound output failed [5001]", streamFailureReason(5001))
+        assertEquals("timed out, no answer", timedOutDetail(false, 0, null, 0, null))
+        assertEquals("timed out (got list, 0s loaded, no tracks)", timedOutDetail(true, 400, null, 0, null))
+        assertEquals("timed out (got list, 12s loaded, avc1.64001f 1280x720, 0 shown, mp4a.40.2)",
+            timedOutDetail(true, 12_300, "avc1.64001f 1280x720", 0, "mp4a.40.2"))
         assertEquals("timed out; sound output failed [5001]",
             failureSummary(listOf("timed out", "sound output failed [5001]", "timed out")))
     }

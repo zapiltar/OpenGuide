@@ -31,6 +31,25 @@ fun streamFailureReason(code: Int?, httpStatus: Int? = null, causes: List<String
     return "$reason [$code]"
 }
 
+/**
+ * How far a stream got before it timed out, which tells a network that never delivers apart from a
+ * device that has the stream but can't start playing it.
+ *
+ * @param gotPlaylist whether the stream's playlist arrived.
+ * @param bufferedMs how much of the stream had downloaded.
+ * @param video the video format chosen, like "avc1.64001f 1280x720", if one was.
+ * @param frames how many video frames were shown.
+ * @param audio the audio format chosen, if one was.
+ */
+fun timedOutDetail(gotPlaylist: Boolean, bufferedMs: Long, video: String?, frames: Int, audio: String?): String {
+    if (!gotPlaylist) return "timed out, no answer"
+    val parts = mutableListOf("got list", "${bufferedMs / 1000}s loaded")
+    video?.let { parts += "$it, $frames shown" }
+    audio?.let { parts += it }
+    if (video == null && audio == null) parts += "no tracks"
+    return "timed out (${parts.joinToString(", ")})"
+}
+
 /** One line for the TV: each different reason once, in the order they happened. */
 fun failureSummary(reasons: List<String>): String =
     reasons.distinct().joinToString("; ")

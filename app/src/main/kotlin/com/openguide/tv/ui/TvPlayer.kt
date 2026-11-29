@@ -30,6 +30,7 @@ import com.openguide.tv.data.isBreakFiller
 import com.openguide.tv.data.orderStreams
 import com.openguide.tv.data.failureSummary
 import com.openguide.tv.data.streamFailureReason
+import com.openguide.tv.data.timedOutDetail
 import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.TreeMap
@@ -106,8 +107,18 @@ class TvPlayer(
         private set(v) { if (field != v) { field = v; onBreakChanged() } }
 
     private val watchdog = Runnable {
-        Log.i(TAG, "Timed out on ${channel?.id}, attempt $attempt, played=$streamPlayed")
+        lastError = howFarItGot()
+        Log.i(TAG, "Timed out on ${channel?.id}, attempt $attempt, played=$streamPlayed: $lastError")
         restartOrNext()
+    }
+
+    private fun howFarItGot(): String {
+        val video = exo.videoFormat?.let { f ->
+            listOfNotNull(f.codecs ?: f.sampleMimeType, if (f.width > 0) "${f.width}x${f.height}" else null).joinToString(" ")
+        }
+        val frames = exo.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0
+        val audio = exo.audioFormat?.let { it.codecs ?: it.sampleMimeType }
+        return timedOutDetail(exo.currentManifest != null, exo.totalBufferedDuration, video, frames, audio)
     }
 
     /** A channel that was playing is probably fine and the connection isn't, so keep trying. */
