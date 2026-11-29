@@ -50,6 +50,20 @@ fun timedOutDetail(gotPlaylist: Boolean, bufferedMs: Long, video: String?, frame
     return "timed out (${parts.joinToString(", ")})"
 }
 
+/** How many video tracks the stream offered and how many this device says it can play. */
+fun videoTracksDetail(found: Int, playable: Int): String =
+    if (found == 0) "no video tracks yet" else "video $playable of $found playable"
+
+/**
+ * The result of fetching one piece of the stream directly, outside the player, which shows whether
+ * the device can download the video at all and how fast.
+ */
+fun pieceDetail(httpStatus: Int?, bytes: Long, ms: Long, error: String? = null): String = when {
+    error != null -> "piece failed: $error"
+    httpStatus != 200 && httpStatus != 206 -> "piece HTTP $httpStatus"
+    else -> "piece ${"%.1f".format(java.util.Locale.US, bytes / 1_000_000.0)} MB in ${"%.1f".format(java.util.Locale.US, ms / 1000.0)}s"
+}
+
 /** One line for the TV: each different reason once, in the order they happened. */
 fun failureSummary(reasons: List<String>): String =
     reasons.distinct().joinToString("; ")

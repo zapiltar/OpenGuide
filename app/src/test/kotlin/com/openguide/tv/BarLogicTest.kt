@@ -273,6 +273,11 @@ class BarLogicTest {
         assertEquals("timed out (got list, 0s loaded, no tracks)", timedOutDetail(true, 400, null, 0, null))
         assertEquals("timed out (got list, 12s loaded, avc1.64001f 1280x720, 0 shown, mp4a.40.2)",
             timedOutDetail(true, 12_300, "avc1.64001f 1280x720", 0, "mp4a.40.2"))
+        assertEquals("no video tracks yet", videoTracksDetail(0, 0))
+        assertEquals("video 0 of 4 playable", videoTracksDetail(4, 0))
+        assertEquals("piece 1.5 MB in 2.3s", pieceDetail(200, 1_500_000, 2_310))
+        assertEquals("piece HTTP 403", pieceDetail(403, 0, 100))
+        assertEquals("piece failed: SocketTimeoutException", pieceDetail(null, 0, 0, "SocketTimeoutException"))
         assertEquals("timed out; sound output failed [5001]",
             failureSummary(listOf("timed out", "sound output failed [5001]", "timed out")))
     }

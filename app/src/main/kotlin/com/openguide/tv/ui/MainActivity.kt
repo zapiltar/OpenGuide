@@ -289,7 +289,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         root.addView(video, FrameLayout.LayoutParams(0, 0))
-        videoStatus = label(size = 13f, color = Palette.MUTED, lines = 3).apply {
+        videoStatus = label(size = 13f, color = Palette.MUTED, lines = 6).apply {
             gravity = Gravity.CENTER
             setPadding(dp(8), 0, dp(8), 0)
             visibility = View.GONE

@@ -31,6 +31,10 @@ import com.openguide.tv.data.orderStreams
 import com.openguide.tv.data.failureSummary
 import com.openguide.tv.data.streamFailureReason
 import com.openguide.tv.data.timedOutDetail
+import com.openguide.tv.data.videoTracksDetail
+import com.openguide.tv.data.pieceDetail
+import androidx.media3.common.util.UriUtil
+import okhttp3.Request
 import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.TreeMap
@@ -109,6 +113,7 @@ class TvPlayer(
     private val watchdog = Runnable {
         lastError = howFarItGot()
         Log.i(TAG, "Timed out on ${channel?.id}, attempt $attempt, played=$streamPlayed: $lastError")
+        if (!streamPlayed) fetchOnePiece(failures.size)
         restartOrNext()
     }
 
@@ -118,12 +123,59 @@ class TvPlayer(
         }
         val frames = exo.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0
         val audio = exo.audioFormat?.let { it.codecs ?: it.sampleMimeType }
-        return timedOutDetail(exo.currentManifest != null, exo.totalBufferedDuration, video, frames, audio)
+        val groups = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        val found = groups.sumOf { it.length }
+        val playable = groups.sumOf { g -> (0 until g.length).count { g.isTrackSupported(it) } }
+        val base = timedOutDetail(exo.currentManifest != null, exo.totalBufferedDuration, video, frames, audio)
+        return if (exo.currentManifest == null) base else "$base, ${videoTracksDetail(found, playable)}"
+    }
+
+    /** Bumped on each tune, so a late piece result isn't added to another channel's reasons. */
+    private var tuneCount = 0
+
+    /**
+     * Downloads the first piece of the stream that just timed out, outside the player, and adds the
+     * result to that source's reason. It shows whether the device can download the video at all.
+     */
+    private fun fetchOnePiece(index: Int) {
+        val playlist = (exo.currentManifest as? HlsManifest)?.mediaPlaylist ?: return
+        val segment = playlist.segments.lastOrNull() ?: return
+        val url = UriUtil.resolve(playlist.baseUri, segment.url)
+        val stream = queue.getOrNull(attempt)
+        val tune = tuneCount
+        Thread {
+            val started = SystemClock.uptimeMillis()
+            val detail = try {
+                val req = Request.Builder().url(url)
+                stream?.userAgent?.let { req.header("User-Agent", it) }
+                stream?.referrer?.let { req.header("Referer", it) }
+                streamHttp.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+                    .newCall(req.build()).execute().use { res ->
+                        var bytes = 0L
+                        if (res.isSuccessful) {
+                            val source = res.body!!.source()
+                            val buf = okio.Buffer()
+                            while (true) { val n = source.read(buf, 65_536); if (n < 0) break; bytes += n; buf.clear() }
+                        }
+                        pieceDetail(res.code, bytes, SystemClock.uptimeMillis() - started)
+                    }
+            } catch (e: Exception) {
+                pieceDetail(null, 0, 0, e.javaClass.simpleName)
+            }
+            Log.i(TAG, "Piece of ${channel?.id}: $detail ($url)")
+            handler.post {
+                if (tune != tuneCount || index >= failures.size) return@post
+                failures[index] = "${failures[index]}, $detail"
+                val s = state
+                if (s is TuneState.Failed) state = TuneState.Failed(s.channel, failureSummary(failures))
+            }
+        }.start()
     }
 
     /** A channel that was playing is probably fine and the connection isn't, so keep trying. */
     private val retryAfterFailure = Runnable {
         Log.i(TAG, "Trying ${channel?.id} again")
+        failures.clear()
         attempt = -1
         next()
     }
@@ -287,6 +339,7 @@ class TvPlayer(
         everPlayed = false
         failures.clear()
         lastError = null
+        tuneCount++
         repo.prefs.lastChannel = ch.id
         next()
     }
@@ -318,7 +371,6 @@ class TvPlayer(
             exo.clearMediaItems()
             if (everPlayed) handler.postDelayed(retryAfterFailure, RETRY_DELAY) else repo.setDead(ch.id, true)
             state = TuneState.Failed(ch, failureSummary(failures))
-            failures.clear()
             return
         }
         state = TuneState.Connecting(ch, attempt + 1, queue.size)
