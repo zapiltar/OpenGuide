@@ -444,9 +444,9 @@ async function specialsList(ctx) {
           });
         });
         const timing = [
-          s.display === "picture" ? "Full-screen picture" : s.display === "takeover" ? "Full screen" : "Banner",
-          s.timeoutSeconds === null ? "until it ends" : `${s.timeoutSeconds} s each time`,
-          s.repeatMinutes ? `every ${s.repeatMinutes} min` : "once",
+          ...(s.display === "picture"
+            ? ["Full-screen picture", `${s.timeoutSeconds ?? 15} s each time`, s.repeatMinutes ? `every ${s.repeatMinutes} min` : "once"]
+            : ["In the frame"]),
           screensText(s.screens, ctx.screens),
         ].join(" · ");
         return h("li", null, h("a", { class: "card item item-link", href: `${ctx.base}/specials/${s.id}` },
@@ -495,30 +495,20 @@ async function specialEditor(ctx, itemId) {
   typeOnce.addEventListener("change", syncType);
   syncType();
 
-  // How it appears
-  const dispName = "display";
-  const banner = h("input", { type: "radio", name: dispName, checked: s.display === "banner" });
-  const takeover = h("input", { type: "radio", name: dispName, checked: s.display === "takeover" });
-  const picture = h("input", { type: "radio", name: dispName, checked: s.display === "picture" });
-  const seconds = h("input", { type: "number", min: 5, max: 600, step: 1, value: s.timeoutSeconds ?? 30 });
-  const untilEnd = h("input", { type: "checkbox", checked: s.timeoutSeconds === null && s.display === "banner" });
-  const untilEndLabel = h("label", { class: "check" }, untilEnd, "Keep it up until the special ends");
-  let secondsTouched = !isNew;
-  seconds.addEventListener("input", () => (secondsTouched = true));
-  const syncDisplay = () => {
-    untilEndLabel.hidden = !banner.checked;
-    if (!banner.checked) untilEnd.checked = false;
-    seconds.disabled = untilEnd.checked;
-    if (!secondsTouched) seconds.value = banner.checked ? 30 : 15;
-  };
-  [banner, takeover, picture, untilEnd].forEach((x) => x.addEventListener("change", syncDisplay));
-  syncDisplay();
-
-  const repeat = h("input", { type: "checkbox", checked: s.repeatMinutes !== null });
+  // How it appears: in the frame on TVs framed during specials, or also as a full-screen poster.
+  const picture = h("input", { type: "checkbox", checked: s.display === "picture" });
+  const seconds = h("input", { type: "number", min: 5, max: 600, step: 1, value: s.display === "picture" ? s.timeoutSeconds ?? 15 : 15 });
+  const repeat = h("input", { type: "checkbox", checked: s.display === "picture" && s.repeatMinutes !== null });
   const repeatMin = h("input", { type: "number", min: 1, max: 1440, value: s.repeatMinutes ?? 20 });
-  const syncRepeat = () => (repeatMin.disabled = !repeat.checked);
-  repeat.addEventListener("change", syncRepeat);
-  syncRepeat();
+  const posterBox = h("div", null,
+    h("div", { class: "row" }, h("span", null, "Stays up for"), seconds, h("span", null, "seconds each time")),
+    h("label", { class: "check" }, repeat, "Show it again while the special is on, every", repeatMin, "minutes"));
+  const syncDisplay = () => {
+    posterBox.hidden = !picture.checked;
+    repeatMin.disabled = !repeat.checked;
+  };
+  [picture, repeat].forEach((x) => x.addEventListener("change", syncDisplay));
+  syncDisplay();
 
   const screens = screenPicker(ctx.screens, s.screens);
   const enabled = h("input", { type: "checkbox", checked: s.enabled });
@@ -534,13 +524,12 @@ async function specialEditor(ctx, itemId) {
       weeklyBox, onceBox,
       h("p", { class: "hint", style: "margin:0" }, `Times are in the bar's time zone (${tz.replace(/_/g, " ")}).`)),
     h("fieldset", null, h("legend", null, "On the TV"),
-      h("div", { class: "choice" },
-        h("label", null, banner, h("span", null, h("strong", null, "Banner"), h("span", { class: "hint" }, "Slides in along the top. The game stays visible."))),
-        h("label", null, takeover, h("span", null, h("strong", null, "Full screen"), h("span", { class: "hint" }, "Covers the picture, then goes back to the channel. Up to 10 minutes."))),
-        h("label", null, picture, h("span", null, h("strong", null, "Full-screen picture"), h("span", { class: "hint" }, "Just your uploaded image, filling the screen, like a poster. Landscape (16:9) fits a TV best.")))),
-      h("div", { class: "row" }, h("span", null, "Stays up for"), seconds, h("span", null, "seconds each time")),
-      untilEndLabel,
-      h("label", { class: "check" }, repeat, "Show it again while the special is on, every", repeatMin, "minutes")),
+      h("p", { class: "hint", style: "margin-top:0" },
+        "TVs set to “Framed” or “Framed during specials” on the Screens page show it along the bottom of the frame while it's on."),
+      h("label", { class: "check" }, picture,
+        h("span", null, h("strong", null, "Full-screen picture"),
+          h("span", { class: "hint" }, " Also show your uploaded image filling the screen, like a poster, on TVs set to “Full picture”. Landscape (16:9) fits a TV best."))),
+      posterBox),
     screens.el,
     h("label", { class: "check" }, enabled, "Active (untick to pause without deleting)"),
     h("div", { class: "form-actions" }, h("div", { class: "row" }, save, h("a", { class: "button", href: `${ctx.base}/specials` }, "Cancel")), del));
@@ -562,9 +551,10 @@ async function specialEditor(ctx, itemId) {
         text: text.value,
         image: image.value(),
         schedule,
-        display: banner.checked ? "banner" : picture.checked ? "picture" : "takeover",
-        timeoutSeconds: untilEnd.checked ? null : Number(seconds.value),
-        repeatMinutes: repeat.checked ? Number(repeatMin.value) : null,
+        // Without the poster it's only shown in the frame, which the TV takes from the special's times.
+        display: picture.checked ? "picture" : "banner",
+        timeoutSeconds: picture.checked ? Number(seconds.value) : null,
+        repeatMinutes: picture.checked && repeat.checked ? Number(repeatMin.value) : null,
         enabled: enabled.checked,
         screens: screens.value(),
       };
@@ -1105,7 +1095,7 @@ function screensPage(ctx) {
   return h("div", null, form,
     h("h2", null, "Screens"),
     h("p", { class: "muted small", style: "margin-top:-4px" },
-      "“Framed” shrinks the channel to the top right, with your logo and upcoming events down the left and the current special along the bottom. Framed screens show specials only in that bottom bar, never as banners or full-screen takeovers. “Framed during specials” shows the full picture, and frames it only while a special like happy hour is on. " +
+      "“Framed” shrinks the channel to the top right, with your logo and upcoming events down the left and the current special along the bottom. “Framed during specials” shows the full picture, and frames it only while a special like happy hour is on. Specials only show on “Full picture” screens if they're set to a full-screen picture. " +
       "“Patron mode” is for TVs patrons use with the remote: they can change channels, use the guide and turn on subtitles, but not get to settings. It can also be turned on from the TV; turning it off on the TV takes the staff PIN."),
     list.length ? h("ul", { class: "list" }, list) : h("div", { class: "card empty" }, "No TVs linked yet."));
 }

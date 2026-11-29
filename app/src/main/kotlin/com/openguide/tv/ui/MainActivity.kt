@@ -1850,7 +1850,8 @@ class MainActivity : Activity() {
         }
         if (feed == null || feed.layout != BarLayout.FULL || screen == Screen.SETTINGS || screen == Screen.LOADING) return
         if (picker.isShowing || calibrator.isShowing || cropper.isShowing || barLink.isShowing) return
-        val due = dueAppearance(feed.specials, now, shownSpecials) ?: return
+        // Specials show in the frame; only a full-screen picture covers a full-picture screen.
+        val due = dueAppearance(feed.specials.filter { it.pictureOnly }, now, shownSpecials) ?: return
         shownSpecials += due.key
         specialOverlay.show(due, feed.venue.name)
         specialOverlay.removeCallbacks(endSpecial)
