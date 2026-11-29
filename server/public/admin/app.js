@@ -935,7 +935,7 @@ async function channelPage(ctx) {
 
   const parts = h("fieldset", null, h("legend", null, "What it shows, in this order"),
     option(onNow, "Specials on now", "A big page for each one, like Happy Hour."),
-    option(later, "Later today's specials", "One list of what's coming up today."),
+    option(later, "Coming-up specials", "One list of specials starting in the next day: later today or tomorrow."),
     menus.length
       ? h("div", { style: "display:grid;gap:8px" }, h("strong", null, "Menus"),
         h("div", { class: "days" }, menuBoxes.map(({ m, input }) => h("label", null, input, m.title))),
@@ -961,7 +961,7 @@ async function channelPage(ctx) {
       .filter((x) => x.o);
     if (onNow.checked) today.filter((x) => x.o.start <= now).forEach((x) => pages.push(`On now: ${x.s.title}`));
     const laterToday = today.filter((x) => x.o.start > now);
-    if (later.checked && laterToday.length) pages.push(`Later today: ${laterToday.map((x) => x.s.title).join(", ")}`);
+    if (later.checked && laterToday.length) pages.push(`Coming up: ${laterToday.map((x) => x.s.title).join(", ")}`);
     menuBoxes.filter((x) => x.input.checked).forEach((x) => pages.push(`Menu: ${x.m.title}`));
     const upcoming = events.filter((e) => (e.repeat ? nextRepeat(e, ctx.tz) !== null : (e.end ?? e.start) >= now));
     if (eventsList.checked && upcoming.length) pages.push(`Coming up: ${upcoming.slice(0, 6).map((e) => e.title).join(", ")}`);

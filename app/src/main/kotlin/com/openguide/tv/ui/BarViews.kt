@@ -66,6 +66,18 @@ class BarClock(private val ctx: Context, timezone: String) {
     /** "Fri Dec 5, 8:00 PM", or just the time when it's today. */
     fun whenText(t: Long, now: Long): String = if (sameDay(t, now)) time(t) else "${day(t)}, ${time(t)}"
 
+    private fun isTomorrow(t: Long, now: Long): Boolean {
+        val next = java.util.Calendar.getInstance(zone).apply { timeInMillis = now; add(java.util.Calendar.DAY_OF_MONTH, 1) }
+        return sameDay(t, next.timeInMillis)
+    }
+
+    /** A heading for specials starting within the next day: "Later today", "Tomorrow", or "Coming up" for both. */
+    fun laterHeading(starts: List<Long>, now: Long): String = when {
+        starts.all { sameDay(it, now) } -> "Later today"
+        starts.all { isTomorrow(it, now) } -> "Tomorrow"
+        else -> "Coming up"
+    }
+
     fun span(start: Long, end: Long?, now: Long): String = when {
         end == null -> whenText(start, now)
         start <= now -> "On now until ${time(end)}"
@@ -304,7 +316,7 @@ class BarChannelView(ctx: Context, private val images: BarImages, private val no
         when (p) {
             is Page.Menu -> menuPage(p.menu)
             is Page.Events -> listPage("Coming up", p.events.map { e -> Triple(bc.span(e.start, e.end, t), e.title, e.description) })
-            is Page.Specials -> listPage("Later today", p.specials.map { (s, o) -> Triple(bc.span(o.start, o.end, t), s.title, s.text) })
+            is Page.Specials -> listPage(bc.laterHeading(p.specials.map { it.second.start }, t), p.specials.map { (s, o) -> Triple(bc.span(o.start, o.end, t), s.title, s.text) })
             is Page.Poster -> posterPage(p.event, bc.span(p.event.start, p.event.end, t))
             is Page.OnNow -> onNowPage(p.special, "Until ${bc.time(p.occurrence.end)}")
             Page.Empty -> {
