@@ -186,27 +186,6 @@ class BarMode(ctx: Context, private val http: OkHttpClient, private val prefs: P
         refreshWeather()
     }
 
-    private var lastLogSent = 0L
-
-    /**
-     * Sends this app's recent log to the bar server when channels won't play, at most every few
-     * minutes, so a problem on one TV can be looked into without a computer plugged into it.
-     */
-    fun sendLog(collect: () -> String) {
-        val token = prefs.barToken ?: return
-        val now = System.currentTimeMillis()
-        if (now - lastLogSent < LOG_EVERY) return
-        lastLogSent = now
-        scope.launch {
-            try {
-                val body = JSONObject().put("version", BuildConfig.VERSION_NAME).put("log", collect()).toString().toRequestBody(JSON)
-                val req = Request.Builder().url("$base/api/tv/log").header("Authorization", "Bearer $token").post(body).build()
-                http.newCall(req).execute().close()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     // ---- Linking ----
 
     /** Asks the server for a code to show on screen. */
@@ -302,7 +281,6 @@ class BarMode(ctx: Context, private val http: OkHttpClient, private val prefs: P
     }
 
     private companion object {
-        private const val LOG_EVERY = 3 * 60_000L
         const val TAG = "BarMode"
         const val ETAG_KEY = "bar_feed"
         /** A backup in case a send was missed; changes normally arrive as they're sent. */

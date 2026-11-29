@@ -1175,8 +1175,6 @@ class MainActivity : Activity() {
             if (s is TuneState.Connecting || s is TuneState.Failed) showBanner(persist = s is TuneState.Failed)
         }
         if (s is TuneState.Failed) guide.refreshFocus()
-        // Collected and sent in the background, at most every few minutes.
-        if (s is TuneState.Failed) bar.sendLog(::diagnosticLog)
     }
 
     /**

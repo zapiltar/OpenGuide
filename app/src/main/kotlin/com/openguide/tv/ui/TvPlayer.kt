@@ -22,10 +22,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.LoadEventInfo
-import androidx.media3.exoplayer.source.MediaLoadData
-import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.openguide.tv.data.Channel
 import com.openguide.tv.data.isVirtualChannel
@@ -98,9 +94,6 @@ class TvPlayer(
             .build().apply {
                 playWhenReady = true
                 setHandleAudioBecomingNoisy(true)
-                // Logged so a TV's report (see diagnosticLog) shows what the player did.
-                addAnalyticsListener(EventLogger())
-                addAnalyticsListener(LoadLogger)
                 // A software decoder keeps up with 720p on a streaming stick, not reliably with more.
                 if (softwareVideo) trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(1280, 720).build()
             }
@@ -513,16 +506,6 @@ class TvPlayer(
         handler.removeCallbacks(retryAfterFailure)
         channel = null
         exo.release()
-    }
-
-    private object LoadLogger : AnalyticsListener {
-        override fun onLoadCompleted(t: AnalyticsListener.EventTime, load: LoadEventInfo, data: MediaLoadData) {
-            Log.d(TAG, "Loaded type ${data.dataType} ${load.bytesLoaded} bytes in ${load.loadDurationMs} ms: ${load.uri}")
-        }
-
-        override fun onLoadError(t: AnalyticsListener.EventTime, load: LoadEventInfo, data: MediaLoadData, error: java.io.IOException, wasCanceled: Boolean) {
-            Log.w(TAG, "Load failed type ${data.dataType} after ${load.loadDurationMs} ms: ${load.uri}", error)
-        }
     }
 
     private companion object {
