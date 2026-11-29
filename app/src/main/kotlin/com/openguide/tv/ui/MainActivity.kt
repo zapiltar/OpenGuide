@@ -104,6 +104,8 @@ class MainActivity : Activity() {
     private lateinit var notice: TextView
     private val hideNotice = Runnable { notice.animate().alpha(0f).setDuration(400).withEndAction { notice.visibility = View.GONE }.start() }
     private val bar: BarMode by lazy { (application as OpenGuideApp).bar }
+    /** Patron mode: the remote only offers what's needed to watch; staff turn it off with the PIN. */
+    private val patron: Boolean get() = bar.feed.value?.patron == true
     private val barImages by lazy { BarImages(this, repo.http) }
     private val prefs get() = repo.prefs
 
@@ -115,6 +117,7 @@ class MainActivity : Activity() {
     private lateinit var picker: PickerOverlay
     private lateinit var calibrator: OverscanOverlay
     private lateinit var cropper: CropOverlay
+    private lateinit var pinPad: PinPad
     private lateinit var pipFrame: View
     private lateinit var crtNumber: TextView
     private lateinit var breakLabel: TextView
@@ -353,6 +356,9 @@ class MainActivity : Activity() {
 
         cropper = CropOverlay(this)
         root.addView(cropper, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        pinPad = PinPad(this)
+        root.addView(pinPad, FrameLayout.LayoutParams(MATCH, MATCH))
 
         calibrator = OverscanOverlay(this)
         root.addView(calibrator, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -915,6 +921,10 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings(focus: Boolean) {
+        if (patron) {
+            askStaffPin()
+            return
+        }
         show(Screen.SETTINGS)
         // No video window on this screen, so don't leave audio playing with nothing on show.
         player?.channel?.let { repo.prefs.lastChannel = it.id }
@@ -1296,7 +1306,7 @@ class MainActivity : Activity() {
     }
 
     private fun toggleFavorite(ch: Channel) {
-        if (isVirtualChannel(ch.id)) return
+        if (isVirtualChannel(ch.id) || patron) return
         val added = repo.toggleFavorite(ch.id)
         Toast.makeText(this, if (added) "Added ${ch.name} to favorites" else "Removed ${ch.name} from favorites", Toast.LENGTH_SHORT).show()
         if (guideCategory == CATEGORY_FAVORITES) reloadGuide() else guide.refreshFocus()
@@ -1317,7 +1327,9 @@ class MainActivity : Activity() {
             return
         }
         val isFav = ch.id in repo.favorites.value
-        val items = listOf(
+        val items = if (patron) {
+            listOf(PickerItem("watch", "Watch"), PickerItem("preview", "Preview in small window"))
+        } else listOf(
             PickerItem("watch", "Watch"),
             PickerItem("preview", "Preview in small window"),
             PickerItem("fav", if (isFav) "Remove from favorites" else "Add to favorites"),
@@ -1345,6 +1357,10 @@ class MainActivity : Activity() {
     private fun showPlayerOptions() {
         val ch = player?.channel ?: return
         val previous = previousChannel
+        if (patron) {
+            showPatronOptions(ch, previous)
+            return
+        }
         val barItem = bar.feed.value?.let { PickerItem("bar", "Get the latest from ${it.venue.name}") }
         if (isVirtualChannel(ch.id)) {
             // No stream, so no picture or source settings, and it's on every list it can be on.
@@ -1404,6 +1420,59 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The hold-OK menu for patrons: watching only, plus the way out for staff. */
+    private fun showPatronOptions(ch: Channel, previous: Channel?) {
+        val items = buildList {
+            if (!isVirtualChannel(ch.id)) add(PickerItem("subs", "Subtitles: " + if (prefs.subtitles(ch.id)) "On" else "Off"))
+            if (previous != null) add(PickerItem("prev", "Last channel: ${previous.name}"))
+            add(PickerItem("staff", "Staff: turn off patron mode"))
+        }
+        picker.show(ch.name, items, null, focus = items.first().id) {
+            when (it.id) {
+                "subs" -> toggleSubtitles(ch)
+                "prev" -> goToPreviousChannel()
+                "staff" -> askStaffPin()
+            }
+        }
+    }
+
+    // ---- Patron mode ----
+
+    /** Shows or hides what patrons mustn't reach, after patron mode changes from here or the bar's site. */
+    private fun applyPatron() {
+        val on = patron
+        tabSettings.visibility = if (on) View.GONE else View.VISIBLE
+        browser.setPatron(on)
+        if (on && screen == Screen.SETTINGS) showGuide(focus = true)
+        if (!on && pinPad.isShowing) pinPad.hide()
+    }
+
+    private fun turnOnPatron() {
+        scope.launch {
+            try {
+                bar.setPatron(true)
+                showGuide(focus = true)
+                Toast.makeText(this@MainActivity, "Patron mode on. Staff can turn it off with the staff PIN: hold OK while watching.", Toast.LENGTH_LONG).show()
+            } catch (e: IOException) {
+                Toast.makeText(this@MainActivity, e.message ?: "Couldn't reach the bar server", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun askStaffPin() {
+        pinPad.show("Staff PIN to turn off patron mode") { pin ->
+            scope.launch {
+                try {
+                    bar.setPatron(false, pin)
+                    pinPad.hide()
+                    Toast.makeText(this@MainActivity, "Patron mode off", Toast.LENGTH_SHORT).show()
+                } catch (e: IOException) {
+                    pinPad.fail(e.message ?: "Couldn't reach the bar server")
+                }
+            }
+        }
+    }
+
     private fun pickPicture(ch: Channel) {
         val items = CrtStretch.entries.map { PickerItem(it.name, it.label) }
         picker.show("Picture for ${ch.name}", items, prefs.channelStretch(ch.id).name) {
@@ -1431,6 +1500,12 @@ class MainActivity : Activity() {
         // A press that opened or closed the picker must not act again when the key is released.
         if (event.action == KeyEvent.ACTION_UP && code == swallowKeyUp) {
             swallowKeyUp = null
+            return true
+        }
+        if (pinPad.isShowing) {
+            // Back closes it on the press, so its release mustn't go on to leave the screen.
+            if (code == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) swallowKeyUp = code
+            pinPad.handleKey(event)
             return true
         }
         if (barLink.isShowing) {
@@ -1568,6 +1643,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmExit() {
+        if (patron) return // patrons stay in OpenGuide
         val now = System.currentTimeMillis()
         if (now - lastExitPress < 2500) {
             finish()
@@ -1650,6 +1726,7 @@ class MainActivity : Activity() {
         placeVideo()
         reloadGuide()
         settings.refresh()
+        applyPatron()
         if (feed == null || !feed.channel.enabled) {
             // Unlinked, or the Bar Channel was switched off: leave it.
             if (feed == null && specialOverlay.isShowing) endSpecial.run()
@@ -1690,7 +1767,7 @@ class MainActivity : Activity() {
     // ---- Bingo ----
 
     private fun bingoHosting(): Boolean =
-        player?.channel?.id == BINGO_CHANNEL_ID && bar.bingo.state.value?.host == true
+        !patron && player?.channel?.id == BINGO_CHANNEL_ID && bar.bingo.state.value?.host == true
 
     /** The Bingo channel's part of the hold-OK menu: hosting, and for the host, the game itself. */
     private fun bingoItems(): List<PickerItem> {
@@ -1803,12 +1880,15 @@ class MainActivity : Activity() {
         val feed = bar.feed.value
         val items = listOf(
             PickerItem("refresh", "Get the latest changes now"),
+            PickerItem("patron", if (feed?.staffPin == true) "Turn on patron mode" else "Patron mode: set a staff PIN on the bar site first"),
             PickerItem("unlink", "Unlink this TV"),
         )
         val title = feed?.venue?.name?.let { "Linked to $it" } ?: "Linked to a bar"
         picker.show(title, items, null) { item ->
             when (item.id) {
                 "refresh" -> getBarChanges()
+                "patron" -> if (feed?.staffPin == true) turnOnPatron() else
+                    Toast.makeText(this, "Set a staff PIN in Settings on the bar site, then try again.", Toast.LENGTH_LONG).show()
                 "unlink" -> {
                     val confirm = listOf(PickerItem("yes", "Unlink"), PickerItem("no", "Keep it linked"))
                     picker.show("Unlink from ${feed?.venue?.name ?: "this bar"}?", confirm, null, focus = "no") {

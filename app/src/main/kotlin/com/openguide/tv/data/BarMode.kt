@@ -186,6 +186,23 @@ class BarMode(ctx: Context, private val http: OkHttpClient, private val prefs: P
         refreshWeather()
     }
 
+    /**
+     * Turns patron mode on, or off with the staff PIN. The server checks the PIN, so a wrong one, or too
+     * many, comes back as an [IOException] whose message says so.
+     */
+    suspend fun setPatron(on: Boolean, pin: String? = null) = withContext(Dispatchers.IO) {
+        val token = prefs.barToken ?: throw IOException("This TV isn't linked to a bar")
+        val body = JSONObject().put("on", on).apply { if (pin != null) put("pin", pin) }.toString().toRequestBody(JSON)
+        val req = Request.Builder().url("$base/api/tv/patron").header("Authorization", "Bearer $token").post(body).build()
+        http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) {
+                val text = res.body?.string().orEmpty()
+                throw IOException(runCatching { JSONObject(text).getString("error") }.getOrNull() ?: "The bar server returned HTTP ${res.code}")
+            }
+        }
+        refresh()
+    }
+
     // ---- Linking ----
 
     /** Asks the server for a code to show on screen. */

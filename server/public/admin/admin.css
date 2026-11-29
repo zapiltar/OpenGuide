@@ -253,3 +253,5 @@ input[type="password"] {
 /* Bar Channel page order */
 .page-preview { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
 fieldset:disabled { opacity: 0.5; }
+.patron-pick { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+.patron-pick input { width: auto; margin: 0; }

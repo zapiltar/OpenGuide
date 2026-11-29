@@ -154,6 +154,43 @@ export async function setLayout(request, env) {
   return json({ layout: body.layout });
 }
 
+/** The staff PIN as stored: never the PIN itself. */
+export async function pinHash(venueId, pin) {
+  return sha256(`${venueId}:${pin}`);
+}
+
+export const PIN_TRIES = 5;
+export const PIN_LOCK_MS = 5 * 60_000;
+
+/**
+ * Patron mode from the TV: anyone can turn it on, if the bar has a staff PIN; turning it off takes the PIN.
+ * After a few wrong PINs the TV has to wait a few minutes, so the PIN can't be guessed with the remote.
+ */
+export async function setPatron(request, env) {
+  const screen = await screenFromToken(request, env);
+  const body = await readJson(request);
+  if (typeof body.on !== "boolean") throw new HttpError(400, "on must be true or false");
+  const venue = await env.DB.prepare("SELECT id, staff_pin_hash FROM venues WHERE id = ?").bind(screen.venue_id).first();
+  if (!venue.staff_pin_hash) throw new HttpError(409, "Set a staff PIN on the bar site first");
+  if (!body.on) {
+    const now = Date.now();
+    if (screen.pin_locked_until && screen.pin_locked_until > now) {
+      throw new HttpError(429, `Too many wrong PINs. Try again in ${Math.ceil((screen.pin_locked_until - now) / 60_000)} min.`);
+    }
+    const pin = typeof body.pin === "string" ? body.pin : "";
+    if ((await pinHash(venue.id, pin)) !== venue.staff_pin_hash) {
+      const fails = (screen.pin_fails || 0) + 1;
+      const locked = fails >= PIN_TRIES ? now + PIN_LOCK_MS : null;
+      await env.DB.prepare("UPDATE screens SET pin_fails = ?, pin_locked_until = ? WHERE id = ?")
+        .bind(locked ? 0 : fails, locked, screen.id).run();
+      throw new HttpError(403, "That PIN isn't right");
+    }
+  }
+  await env.DB.prepare("UPDATE screens SET patron = ?, pin_fails = 0, pin_locked_until = NULL WHERE id = ?")
+    .bind(body.on ? 1 : 0, screen.id).run();
+  return json({ patron: body.on });
+}
+
 export const LOG_MAX_CHARS = 400_000;
 export const LOGS_KEPT = 5;
 
@@ -197,7 +234,8 @@ export async function feed(request, env, ctx) {
 
   const venue = await env.DB.prepare("SELECT * FROM venues WHERE id = ?").bind(screen.venue_id).first();
   const day = Math.floor(now / DAY) * DAY;
-  const etag = `"${venue.feed_version}-${day / DAY}"`;
+  // Patron mode is changed on its own, without the bar's other changes, so it's part of the tag too.
+  const etag = `"${venue.feed_version}-${day / DAY}-${screen.patron ? 1 : 0}"`;
   const headers = { ETag: etag, "X-Server-Time": String(now) };
   if (request.headers.get("If-None-Match") === etag) {
     return new Response(null, { status: 304, headers: { ...headers, "Cache-Control": "no-store" } });
@@ -224,10 +262,12 @@ export async function feed(request, env, ctx) {
       theme: venue.theme_primary ? { primary: venue.theme_primary, secondary: venue.theme_secondary } : null,
       channel: channelOf(venue.channel),
       bingo: venue.bingo !== 0,
+      // Whether patron mode can be used: it needs a staff PIN to turn it off again.
+      staffPin: !!venue.staff_pin_hash,
       // What to show during Pluto TV ad breaks, with the picture as an address.
       adBreaks: (({ image, ...rest }) => ({ ...rest, image: imageUrl(origin, image) }))(adBreaksOf(venue.ad_breaks)),
     },
-    screen: { id: screen.id, name: screen.name, layout: screen.layout },
+    screen: { id: screen.id, name: screen.name, layout: screen.layout, patron: screen.patron === 1 },
     // Where this TV's weather is for. The TV asks MET Norway for the forecast itself.
     weather: weatherPlace(venue, request),
     menus: menus.results.filter((m) => forScreen(m, screen.id)).map((m) => ({

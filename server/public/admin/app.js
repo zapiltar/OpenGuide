@@ -1066,6 +1066,17 @@ function screensPage(ctx) {
         layout.value = s.layout;
       }
     });
+    const patron = h("input", { type: "checkbox", checked: !!s.patron, disabled: !ctx.venue.staffPin && !s.patron });
+    patron.addEventListener("change", async () => {
+      try {
+        await api("PATCH", `/venues/${ctx.venue.id}/screens/${s.id}`, { patron: patron.checked });
+        s.patron = patron.checked;
+        toast(patron.checked ? `Patron mode on for ${s.name}. The TV switches now.` : `Patron mode off for ${s.name}.`);
+      } catch (e) {
+        toast(e.message, true);
+        patron.checked = !!s.patron;
+      }
+    });
     const rename = h("button", { class: "small" }, "Rename");
     const unlink = h("button", { class: "small danger" }, "Unlink");
     rename.addEventListener("click", () => {
@@ -1086,13 +1097,16 @@ function screensPage(ctx) {
     });
     return h("li", { class: "card item" },
       h("div", { class: "body" }, h("h3", null, s.name, status), s.appVersion ? h("p", { class: "muted small" }, `OpenGuide ${s.appVersion}`) : null,
-        h("label", { class: "layout-pick" }, "Picture: ", layout)),
+        h("label", { class: "layout-pick" }, "Picture: ", layout),
+        h("label", { class: "patron-pick" }, patron, " Patron mode",
+          ctx.venue.staffPin ? null : h("span", { class: "muted small" }, " (set a staff PIN in Settings first)"))),
       h("div", { class: "actions" }, rename, unlink));
   });
   return h("div", null, form,
     h("h2", null, "Screens"),
     h("p", { class: "muted small", style: "margin-top:-4px" },
-      "“Framed” shrinks the channel to the top right, with your logo and upcoming events down the left and the current special along the bottom. Framed screens show specials only in that bottom bar, never as banners or full-screen takeovers. “Framed during specials” shows the full picture, and frames it only while a special like happy hour is on."),
+      "“Framed” shrinks the channel to the top right, with your logo and upcoming events down the left and the current special along the bottom. Framed screens show specials only in that bottom bar, never as banners or full-screen takeovers. “Framed during specials” shows the full picture, and frames it only while a special like happy hour is on. " +
+      "“Patron mode” is for TVs patrons use with the remote: they can change channels, use the guide and turn on subtitles, but not get to settings. It can also be turned on from the TV; turning it off on the TV takes the staff PIN."),
     list.length ? h("ul", { class: "list" }, list) : h("div", { class: "card empty" }, "No TVs linked yet."));
 }
 
@@ -1128,7 +1142,8 @@ function settingsPage(ctx) {
       render();
     });
   });
-  if (!me.owner) return form;
+  const pin = staffPinCard(ctx);
+  if (!me.owner) return h("div", null, form, pin);
   const del = h("button", { type: "button", class: "danger" }, "Delete this bar");
   del.addEventListener("click", () => {
     const typed = prompt(`This deletes ${v.name}, its menus, events, specials and images, and unlinks its TVs. It can't be undone.\n\nType the bar's name to confirm.`);
@@ -1140,9 +1155,46 @@ function settingsPage(ctx) {
       go("#/");
     });
   });
-  return h("div", null, form,
+  return h("div", null, form, pin,
     h("div", { class: "card danger-zone", style: "margin-top:24px" }, h("h3", null, "Delete bar"),
       h("p", { class: "muted" }, "Removes everything for this bar. Its TVs go back to plain OpenGuide."), del));
+}
+
+/** The staff PIN that turns patron mode off on a TV. Set by the owner or manager; the PIN itself is never shown. */
+function staffPinCard(ctx) {
+  const v = ctx.venue;
+  const card = h("form", { class: "card", style: "margin-top:24px" }, h("h3", null, "Staff PIN"));
+  const can = v.role === "owner" || v.role === "manager";
+  card.append(h("p", { class: "muted", style: "margin-top:0" }, v.staffPin
+    ? "A staff PIN is set. Staff enter it on a TV to turn patron mode off there."
+    : "Needed for patron mode: staff enter it on a TV to turn patron mode off there."));
+  if (!can) {
+    card.append(h("p", { class: "muted small" }, "The owner or the bar's manager can set it."));
+    return card;
+  }
+  const input = h("input", { type: "password", inputmode: "numeric", pattern: "\\d{4,8}", minlength: 4, maxlength: 8, required: true,
+    autocomplete: "new-password", placeholder: "4 to 8 digits", style: "max-width:10em" });
+  const save = h("button", { class: "primary" }, v.staffPin ? "Change PIN" : "Set PIN");
+  const remove = v.staffPin ? h("button", { type: "button", class: "danger" }, "Remove PIN") : null;
+  card.append(field(v.staffPin ? "New PIN" : "PIN", input, "Digits only. TV remotes enter it with the arrow keys, so a short one is easiest."),
+    h("div", { class: "row" }, save, remove));
+  card.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    busy(save, async () => {
+      await api("PATCH", `/venues/${v.id}`, { staffPin: input.value });
+      toast("Staff PIN saved");
+      render();
+    });
+  });
+  remove?.addEventListener("click", () => {
+    if (!confirm("Remove the staff PIN? Patron mode can't be used without one.")) return;
+    busy(remove, async () => {
+      await api("PATCH", `/venues/${v.id}`, { staffPin: null });
+      toast("Staff PIN removed");
+      render();
+    });
+  });
+  return card;
 }
 
 /**

@@ -332,6 +332,59 @@ describe("look and layout", () => {
     expect((await call("POST", "/api/tv/log", { body: { log: "" }, headers: auth })).status).toBe(400);
   });
 
+  it("patron mode: needs a staff PIN, goes on from the site or TV, and off on the TV only with the PIN", async () => {
+    const venue = await newVenue();
+    const { token, screenId } = await linkTv(venue.id);
+    const auth = { Authorization: `Bearer ${token}` };
+    const patron = (on, pin) => call("POST", "/api/tv/patron", { body: { on, pin }, headers: auth });
+
+    // No PIN yet, so it can't be turned on anywhere.
+    expect((await patron(true)).status).toBe(409);
+    expect((await call("PATCH", `/api/admin/venues/${venue.id}/screens/${screenId}`, { body: { patron: true } })).status).toBe(409);
+    expect((await tv(token)).body.venue.staffPin).toBe(false);
+
+    expect((await call("PATCH", `/api/admin/venues/${venue.id}`, { body: { staffPin: "12a4" } })).status).toBe(400);
+    const set = await call("PATCH", `/api/admin/venues/${venue.id}`, { body: { staffPin: "2468" } });
+    expect(set.body.staffPin).toBe(true);
+    expect(JSON.stringify(set.body)).not.toContain("2468");
+
+    // From the site: the TV sees it even though nothing else changed.
+    const before = (await tv(token)).headers.get("ETag");
+    const version = (await call("GET", `/api/admin/venues/${venue.id}`)).body.feedVersion;
+    const on = await call("PATCH", `/api/admin/venues/${venue.id}/screens/${screenId}`, { body: { patron: true } });
+    expect(on.body.patron).toBe(true);
+    const after = await tv(token, { "If-None-Match": before });
+    expect(after.status).toBe(200);
+    expect(after.body.screen.patron).toBe(true);
+    expect((await call("GET", `/api/admin/venues/${venue.id}/screens`)).body[0].patron).toBe(true);
+    // It isn't one of the changes waiting for "Send changes to TVs".
+    expect((await call("GET", `/api/admin/venues/${venue.id}`)).body.feedVersion).toBe(version);
+
+    // Off on the TV takes the PIN.
+    expect((await patron(false, "1111")).status).toBe(403);
+    expect((await tv(token)).body.screen.patron).toBe(true);
+    expect((await patron(false, "2468")).body).toEqual({ patron: false });
+    expect((await tv(token)).body.screen.patron).toBe(false);
+
+    // And on from the TV takes nothing.
+    expect((await patron(true)).body).toEqual({ patron: true });
+    // The PIN can't be removed while a TV is in patron mode.
+    expect((await call("PATCH", `/api/admin/venues/${venue.id}`, { body: { staffPin: null } })).status).toBe(409);
+  });
+
+  it("makes the TV wait after five wrong PINs", async () => {
+    const venue = await newVenue();
+    const { token } = await linkTv(venue.id);
+    const auth = { Authorization: `Bearer ${token}` };
+    await call("PATCH", `/api/admin/venues/${venue.id}`, { body: { staffPin: "2468" } });
+    await call("POST", "/api/tv/patron", { body: { on: true }, headers: auth });
+    for (let i = 0; i < 5; i++) {
+      expect((await call("POST", "/api/tv/patron", { body: { on: false, pin: "0000" }, headers: auth })).status).toBe(403);
+    }
+    // Even the right PIN has to wait now.
+    expect((await call("POST", "/api/tv/patron", { body: { on: false, pin: "2468" }, headers: auth })).status).toBe(429);
+  });
+
   it("rejects colors that aren't #rrggbb", async () => {
     const venue = await newVenue();
     for (const theme of [{ primary: "red", secondary: "#ffffff" }, { primary: "#fff", secondary: "#ffffff" }, "blue"]) {
@@ -343,7 +396,7 @@ describe("look and layout", () => {
     const venue = await newVenue();
     const { token, screenId } = await linkTv(venue.id);
     const r = await call("PATCH", `/api/admin/venues/${venue.id}/screens/${screenId}`, { body: { layout: "framed" } });
-    expect(r.body).toEqual({ id: screenId, name: "Bar left", layout: "framed" });
+    expect(r.body).toEqual({ id: screenId, name: "Bar left", layout: "framed", patron: false });
     expect((await tv(token)).body.screen.layout).toBe("framed");
     expect((await call("PATCH", `/api/admin/venues/${venue.id}/screens/${screenId}`, { body: { layout: "tiny" } })).status).toBe(400);
   });

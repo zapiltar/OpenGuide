@@ -1,7 +1,7 @@
 import { INVITE_DAYS, RESET_DAYS, changePassword, makeLink } from "./accounts.js";
 import { checkSameOrigin, identify, requireManager, requireOwner, requireVenue } from "./auth.js";
 import { HttpError, imageUrl, json, menuSectionsOut, readJson } from "./http.js";
-import { cleanUpPairings, normalizeCode } from "./tv.js";
+import { cleanUpPairings, normalizeCode, pinHash } from "./tv.js";
 import { lookupZip } from "./weather.js";
 import { tvRoom } from "./tvRoom.js";
 import * as v from "./validate.js";
@@ -27,6 +27,8 @@ function venueOut(row, origin) {
     adBreaks: (({ image, ...rest }) => ({ ...rest, image, imageUrl: imageUrl(origin, image) }))(v.adBreaksOf(row.ad_breaks)),
     weatherZip: row.weather_zip ?? null,
     bingo: row.bingo !== 0,
+    // Whether the bar has a staff PIN, which turns patron mode off on a TV. The PIN itself is never sent.
+    staffPin: !!row.staff_pin_hash,
     weatherPlace: row.weather_place ?? null,
     feedVersion: row.feed_version,
     // The feed version last sent to the TVs; lower than feedVersion when there are changes they haven't got.
@@ -234,6 +236,19 @@ export async function handleAdmin(request, env, path) {
           Object.assign(next, { weather_zip: found.zip, weather_lat: found.lat, weather_lon: found.lon, weather_place: found.place });
         }
       }
+      if ("staffPin" in body) {
+        requireManager(venue);
+        if (body.staffPin === null || body.staffPin === "") {
+          const { results } = await db.prepare("SELECT id FROM screens WHERE venue_id = ? AND patron = 1").bind(venueId).all();
+          if (results.length) throw new HttpError(409, "Turn off patron mode on every TV before removing the staff PIN");
+          next.staff_pin_hash = null;
+        } else {
+          if (typeof body.staffPin !== "string" || !/^\d{4,8}$/.test(body.staffPin)) {
+            throw new HttpError(400, "The staff PIN must be 4 to 8 digits");
+          }
+          next.staff_pin_hash = await pinHash(venueId, body.staffPin);
+        }
+      }
       if ("theme" in body) {
         const t = v.theme(body.theme);
         next.theme_primary = t?.primary ?? null;
@@ -241,9 +256,9 @@ export async function handleAdmin(request, env, path) {
       }
       await db.batch([
         db.prepare(`UPDATE venues SET name = ?, display_name = ?, logo_key = ?, timezone = ?, theme_primary = ?, theme_secondary = ?, channel = ?,
-            weather_zip = ?, weather_lat = ?, weather_lon = ?, weather_place = ?, bingo = ?, ad_breaks = ? WHERE id = ?`)
+            weather_zip = ?, weather_lat = ?, weather_lon = ?, weather_place = ?, bingo = ?, ad_breaks = ?, staff_pin_hash = ? WHERE id = ?`)
           .bind(next.name, next.display_name, next.logo_key, next.timezone, next.theme_primary, next.theme_secondary, next.channel ?? null,
-            next.weather_zip ?? null, next.weather_lat ?? null, next.weather_lon ?? null, next.weather_place ?? null, next.bingo ?? 1, next.ad_breaks ?? null, venueId),
+            next.weather_zip ?? null, next.weather_lat ?? null, next.weather_lon ?? null, next.weather_place ?? null, next.bingo ?? 1, next.ad_breaks ?? null, next.staff_pin_hash ?? null, venueId),
         bump(db, venueId),
       ]);
       return json(venueOut({ ...next, feed_version: venue.feed_version + 1 }, origin));
@@ -330,6 +345,7 @@ export async function handleAdmin(request, env, path) {
         id: r.id,
         name: r.name,
         layout: r.layout,
+        patron: r.patron === 1,
         linked: r.token_hash !== null,
         // Connected now; or, for TVs on versions before 1.5.2, which check in every 2 minutes, seen lately.
         online: live.has(r.id) || (r.last_seen !== null && now - r.last_seen < OLD_APP_ONLINE_MS),
@@ -346,11 +362,21 @@ export async function handleAdmin(request, env, path) {
         const body = await readJson(request);
         const name = "name" in body ? v.text(body.name, "name", { max: 60, required: true }) : screen.name;
         const layout = "layout" in body ? v.oneOf(body.layout, "layout", v.LAYOUTS) : screen.layout;
-        await db.batch([
-          db.prepare("UPDATE screens SET name = ?, layout = ? WHERE id = ?").bind(name, layout, itemId),
-          bump(db, venueId),
-        ]);
-        return json({ id: itemId, name, layout });
+        if ("patron" in body) {
+          // Patron mode goes to the TV straight away, apart from the bar's other changes.
+          if (typeof body.patron !== "boolean") throw new HttpError(400, "patron must be true or false");
+          if (body.patron && !venue.staff_pin_hash) throw new HttpError(409, "Set a staff PIN in Settings first");
+          await db.prepare("UPDATE screens SET patron = ? WHERE id = ?").bind(body.patron ? 1 : 0, itemId).run();
+          await tvRoom(env, venueId).refresh(itemId).catch(() => 0);
+        }
+        if (name !== screen.name || layout !== screen.layout) {
+          await db.batch([
+            db.prepare("UPDATE screens SET name = ?, layout = ? WHERE id = ?").bind(name, layout, itemId),
+            bump(db, venueId),
+          ]);
+        }
+        const patron = "patron" in body ? body.patron : screen.patron === 1;
+        return json({ id: itemId, name, layout, patron });
       }
       if (method === "DELETE") {
         // Its token stops working at once. If the TV is on, it's told to check now, gets a 401 and unlinks

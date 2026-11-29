@@ -89,6 +89,10 @@ data class BarFeed(
     val adBreaks: AdBreaks = AdBreaks(),
     /** Where this TV's weather is for, or null if the server couldn't tell. */
     val weatherPlace: WeatherPlace? = null,
+    /** Patron mode: the remote only offers what's needed to watch, and settings take the staff PIN. */
+    val patron: Boolean = false,
+    /** Whether the bar has a staff PIN, without which patron mode can't be turned on. */
+    val staffPin: Boolean = false,
 )
 
 /** How a linked TV shows channels. [id] is the server's name for it. */
@@ -229,6 +233,8 @@ fun parseBarFeed(json: String): BarFeed {
         },
         screenName = o.getJSONObject("screen").getString("name"),
         layout = BarLayout.of(o.getJSONObject("screen").optString("layout")),
+        patron = o.getJSONObject("screen").optBoolean("patron", false),
+        staffPin = venue.optBoolean("staffPin", false),
         menus = o.optJSONArray("menus").map { m ->
             BarMenu(
                 id = m.getString("id"),
