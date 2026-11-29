@@ -15,6 +15,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -27,6 +28,8 @@ import com.openguide.tv.data.Repo
 import com.openguide.tv.data.StreamInfo
 import com.openguide.tv.data.isBreakFiller
 import com.openguide.tv.data.orderStreams
+import com.openguide.tv.data.failureSummary
+import com.openguide.tv.data.streamFailureReason
 import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.TreeMap
@@ -36,7 +39,8 @@ sealed class TuneState {
     object Idle : TuneState()
     data class Connecting(val channel: Channel, val attempt: Int, val total: Int) : TuneState()
     data class Playing(val channel: Channel, val stream: StreamInfo) : TuneState()
-    data class Failed(val channel: Channel) : TuneState()
+    /** @param why a short reason for each source that was tried, for the viewer to report. */
+    data class Failed(val channel: Channel, val why: String = "") : TuneState()
 }
 
 /**
@@ -76,6 +80,9 @@ class TvPlayer(
     /** The current stream has played, so a stall is worth restarting it for. */
     private var streamPlayed = false
     private var restarts = 0
+    /** Why the current source failed, if it said; a source that just never starts timed out. */
+    private var lastError: String? = null
+    private val failures = mutableListOf<String>()
     private var startedAt = 0L
     private var lastFrames = -1
     private var lastPosition = -1L
@@ -166,7 +173,8 @@ class TvPlayer(
             override fun onTracksChanged(tracks: Tracks) = chooseSubtitleTrack(tracks)
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.i(TAG, "Stream error on ${channel?.id}: ${error.errorCodeName}")
+                Log.i(TAG, "Stream error on ${channel?.id}: ${error.errorCodeName}", error)
+                lastError = describe(error)
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     exo.seekToDefaultPosition()
                     exo.prepare()
@@ -266,6 +274,8 @@ class TvPlayer(
         queue = if (stream != null) listOf(stream) + (ordered - stream) else ordered
         attempt = -1
         everPlayed = false
+        failures.clear()
+        lastError = null
         repo.prefs.lastChannel = ch.id
         next()
     }
@@ -285,6 +295,8 @@ class TvPlayer(
     private fun next() {
         val ch = channel ?: return
         onBreak = false
+        if (attempt >= 0 && attempt < queue.size) failures += lastError ?: streamFailureReason(null)
+        lastError = null
         attempt++
         streamPlayed = false
         restarts = 0
@@ -294,7 +306,8 @@ class TvPlayer(
             exo.stop()
             exo.clearMediaItems()
             if (everPlayed) handler.postDelayed(retryAfterFailure, RETRY_DELAY) else repo.setDead(ch.id, true)
-            state = TuneState.Failed(ch)
+            state = TuneState.Failed(ch, failureSummary(failures))
+            failures.clear()
             return
         }
         state = TuneState.Connecting(ch, attempt + 1, queue.size)
@@ -316,6 +329,12 @@ class TvPlayer(
         exo.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item.build()), C.TIME_UNSET)
         exo.prepare()
         exo.playWhenReady = true
+    }
+
+    private fun describe(error: PlaybackException): String {
+        val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+        val status = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+        return streamFailureReason(error.errorCode, status, causes.map { it.javaClass.simpleName })
     }
 
     private fun originOf(url: String): String =

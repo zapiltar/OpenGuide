@@ -1209,7 +1209,7 @@ class MainActivity : Activity() {
     private fun applyVideoStatus() {
         val text = when (val s = player?.state) {
             is TuneState.Connecting -> if (s.total > 1) "Connecting…\nSource ${s.attempt} of ${s.total}" else "Connecting…"
-            is TuneState.Failed -> "${s.channel.name} isn't responding right now."
+            is TuneState.Failed -> "${s.channel.name} isn't responding right now." + if (s.why.isEmpty()) "" else "\n${s.why}"
             null, TuneState.Idle -> when {
                 screen != Screen.GUIDE -> null
                 Look.crt -> "OK: watch\nHold OK: options"
@@ -1268,7 +1268,8 @@ class MainActivity : Activity() {
         val text = when (val s = player?.state) {
             is TuneState.Connecting -> if (s.total > 1) "Connecting… source ${s.attempt} of ${s.total}" else "Connecting…"
             is TuneState.Failed -> "This channel isn't responding right now. Change channel, or press Back for the guide." +
-                if (s.channel.streams.any { it.geoBlocked }) " It may be blocked in your area." else ""
+                (if (s.channel.streams.any { it.geoBlocked }) " It may be blocked in your area." else "") +
+                if (s.why.isEmpty()) "" else "\nWhy: ${s.why}"
             is TuneState.Playing -> s.stream.quality.orEmpty()
             else -> ""
         }

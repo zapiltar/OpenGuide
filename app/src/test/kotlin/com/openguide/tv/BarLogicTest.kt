@@ -258,4 +258,18 @@ class BarLogicTest {
         assertEquals(25, BingoPattern.COVERALL.examples.single().size)
         assertEquals(BingoPattern.REGULAR, BingoPattern.of("something new"))
     }
+
+    @Test fun streamFailuresReadPlainly() {
+        assertEquals("timed out", streamFailureReason(null))
+        assertEquals("server refused (HTTP 403) [2004]", streamFailureReason(2004, 403))
+        assertEquals("server not found [2001]", streamFailureReason(2001, causes = listOf("ExoPlaybackException", "UnknownHostException")))
+        assertEquals("secure connection failed [2001]", streamFailureReason(2001, causes = listOf("SSLHandshakeException")))
+        assertEquals("couldn't connect [2001]", streamFailureReason(2001))
+        assertEquals("unreadable stream [3002]", streamFailureReason(3002))
+        assertEquals("video decoder failed [4001]", streamFailureReason(4001))
+        assertEquals("this device can't play it [4005]", streamFailureReason(4005))
+        assertEquals("sound output failed [5001]", streamFailureReason(5001))
+        assertEquals("timed out; sound output failed [5001]",
+            failureSummary(listOf("timed out", "sound output failed [5001]", "timed out")))
+    }
 }
