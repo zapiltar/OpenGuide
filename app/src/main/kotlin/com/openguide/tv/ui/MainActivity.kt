@@ -1464,7 +1464,7 @@ class MainActivity : Activity() {
     }
 
     private fun askStaffPin() {
-        pinPad.show("Staff PIN to turn off patron mode") { pin ->
+        pinPad.show("Staff PIN to turn off patron mode", bar.feed.value?.staffPinLength) { pin ->
             scope.launch {
                 try {
                     bar.setPatron(false, pin)

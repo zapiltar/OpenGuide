@@ -93,6 +93,8 @@ data class BarFeed(
     val patron: Boolean = false,
     /** Whether the bar has a staff PIN, without which patron mode can't be turned on. */
     val staffPin: Boolean = false,
+    /** How many digits the staff PIN has, so the PIN pad checks it at the last one; null if unknown. */
+    val staffPinLength: Int? = null,
 )
 
 /** How a linked TV shows channels. [id] is the server's name for it. */
@@ -235,6 +237,7 @@ fun parseBarFeed(json: String): BarFeed {
         layout = BarLayout.of(o.getJSONObject("screen").optString("layout")),
         patron = o.getJSONObject("screen").optBoolean("patron", false),
         staffPin = venue.optBoolean("staffPin", false),
+        staffPinLength = venue.optInt("staffPinLength", 0).takeIf { it > 0 },
         menus = o.optJSONArray("menus").map { m ->
             BarMenu(
                 id = m.getString("id"),

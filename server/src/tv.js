@@ -264,6 +264,8 @@ export async function feed(request, env, ctx) {
       bingo: venue.bingo !== 0,
       // Whether patron mode can be used: it needs a staff PIN to turn it off again.
       staffPin: !!venue.staff_pin_hash,
+      // How many digits it has (not the PIN), so the TV checks it once the last one is in. Null if unknown.
+      staffPinLength: venue.staff_pin_hash ? venue.staff_pin_length ?? null : null,
       // What to show during Pluto TV ad breaks, with the picture as an address.
       adBreaks: (({ image, ...rest }) => ({ ...rest, image: imageUrl(origin, image) }))(adBreaksOf(venue.ad_breaks)),
     },

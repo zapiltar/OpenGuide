@@ -242,11 +242,13 @@ export async function handleAdmin(request, env, path) {
           const { results } = await db.prepare("SELECT id FROM screens WHERE venue_id = ? AND patron = 1").bind(venueId).all();
           if (results.length) throw new HttpError(409, "Turn off patron mode on every TV before removing the staff PIN");
           next.staff_pin_hash = null;
+          next.staff_pin_length = null;
         } else {
           if (typeof body.staffPin !== "string" || !/^\d{4,8}$/.test(body.staffPin)) {
             throw new HttpError(400, "The staff PIN must be 4 to 8 digits");
           }
           next.staff_pin_hash = await pinHash(venueId, body.staffPin);
+          next.staff_pin_length = body.staffPin.length;
         }
       }
       if ("theme" in body) {
@@ -256,9 +258,9 @@ export async function handleAdmin(request, env, path) {
       }
       await db.batch([
         db.prepare(`UPDATE venues SET name = ?, display_name = ?, logo_key = ?, timezone = ?, theme_primary = ?, theme_secondary = ?, channel = ?,
-            weather_zip = ?, weather_lat = ?, weather_lon = ?, weather_place = ?, bingo = ?, ad_breaks = ?, staff_pin_hash = ? WHERE id = ?`)
+            weather_zip = ?, weather_lat = ?, weather_lon = ?, weather_place = ?, bingo = ?, ad_breaks = ?, staff_pin_hash = ?, staff_pin_length = ? WHERE id = ?`)
           .bind(next.name, next.display_name, next.logo_key, next.timezone, next.theme_primary, next.theme_secondary, next.channel ?? null,
-            next.weather_zip ?? null, next.weather_lat ?? null, next.weather_lon ?? null, next.weather_place ?? null, next.bingo ?? 1, next.ad_breaks ?? null, next.staff_pin_hash ?? null, venueId),
+            next.weather_zip ?? null, next.weather_lat ?? null, next.weather_lon ?? null, next.weather_place ?? null, next.bingo ?? 1, next.ad_breaks ?? null, next.staff_pin_hash ?? null, next.staff_pin_length ?? null, venueId),
         bump(db, venueId),
       ]);
       return json(venueOut({ ...next, feed_version: venue.feed_version + 1 }, origin));

@@ -346,6 +346,7 @@ describe("look and layout", () => {
     expect((await call("PATCH", `/api/admin/venues/${venue.id}`, { body: { staffPin: "12a4" } })).status).toBe(400);
     const set = await call("PATCH", `/api/admin/venues/${venue.id}`, { body: { staffPin: "2468" } });
     expect(set.body.staffPin).toBe(true);
+    expect((await tv(token)).body.venue.staffPinLength).toBe(4);
     expect(JSON.stringify(set.body)).not.toContain("2468");
 
     // From the site: the TV sees it even though nothing else changed.
