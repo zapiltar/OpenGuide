@@ -437,17 +437,21 @@ class CropOverlay(ctx: Context) : FrameLayout(ctx) {
 }
 
 /**
- * Entering the staff PIN with a TV remote, which often has no number keys: Up/Down picks the digit,
- * Right moves on to the next one, Left goes back, OK checks it. Number keys, where there are some, type
- * straight in. Digits already entered show as dots, since patrons may be watching.
+ * A staff PIN pad like a Fire TV's: digits never appear on screen, only dots, and the PIN is picked
+ * on a keypad (1-9, 0, delete, done) or typed with the remote's number keys, which show nothing at all.
  */
 class PinPad(ctx: Context) : FrameLayout(ctx) {
     private val title = ctx.label(size = 20f).apply { gravity = Gravity.CENTER }
-    private val digitsView = ctx.label(size = 34f).apply { gravity = Gravity.CENTER; letterSpacing = 0.3f }
+    private val dots = ctx.label(size = 30f).apply { gravity = Gravity.CENTER; letterSpacing = 0.25f }
     private val message = ctx.label(size = 14f, color = Palette.MUTED, lines = 3).apply { gravity = Gravity.CENTER }
-    private val entered = mutableListOf<Int>()
-    private var pending = 0
-    private var pendingSet = false
+    private val keys = KEYS.map { k ->
+        ctx.label(k, size = 22f).apply {
+            gravity = Gravity.CENTER
+            background = roundRect(Palette.CELL, ctx.dpf(8f))
+        }
+    }
+    private val entered = StringBuilder()
+    private var selected = 0
     private var onSubmit: (String) -> Unit = {}
     var busy = false
         set(v) { field = v; draw() }
@@ -456,13 +460,24 @@ class PinPad(ctx: Context) : FrameLayout(ctx) {
         visibility = GONE
         setBackgroundColor(0xCC000000.toInt())
         isClickable = true
+        val grid = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            keys.chunked(COLS).forEach { rowKeys ->
+                val row = LinearLayout(ctx)
+                rowKeys.forEach { key ->
+                    row.addView(key, LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(52)).apply { setMargins(ctx.dp(5), ctx.dp(5), ctx.dp(5), ctx.dp(5)) })
+                }
+                addView(row)
+            }
+        }
         val panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = roundRect(Palette.PANEL, ctx.dpf(10f))
             setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(20))
             addView(title)
-            addView(digitsView, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ctx.dp(12) })
-            addView(message, LinearLayout.LayoutParams(ctx.dp(420), WRAP).apply { topMargin = ctx.dp(12) })
+            addView(dots, LinearLayout.LayoutParams(WRAP, ctx.dp(48)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ctx.dp(8) })
+            addView(grid, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ctx.dp(4) })
+            addView(message, LinearLayout.LayoutParams(ctx.dp(300), WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ctx.dp(10) })
         }
         addView(panel, LayoutParams(WRAP, WRAP, Gravity.CENTER))
     }
@@ -473,8 +488,7 @@ class PinPad(ctx: Context) : FrameLayout(ctx) {
         title.text = heading
         onSubmit = submit
         entered.clear()
-        pending = 0
-        pendingSet = false
+        selected = 0
         busy = false
         showHint()
         visibility = VISIBLE
@@ -482,13 +496,12 @@ class PinPad(ctx: Context) : FrameLayout(ctx) {
 
     fun hide() {
         visibility = GONE
+        entered.clear()
     }
 
-    /** Says what went wrong and clears what was typed, ready for another try. */
+    /** Says what went wrong and clears what was entered, ready for another try. */
     fun fail(text: String) {
         entered.clear()
-        pending = 0
-        pendingSet = false
         busy = false
         message.setTextColor(Palette.BAD)
         message.text = text
@@ -497,13 +510,38 @@ class PinPad(ctx: Context) : FrameLayout(ctx) {
 
     private fun showHint() {
         message.setTextColor(Palette.MUTED)
-        message.text = "Up/Down: choose a digit   Right: next digit   Left: back\nOK: done   Back: cancel"
+        message.text = "Pick digits and press OK, or use the remote's number keys. Back cancels."
         draw()
     }
 
     private fun draw() {
-        val shown = entered.map { "•" } + if (entered.size < MAX) listOf(if (pendingSet) pending.toString() else "_") else emptyList()
-        digitsView.text = if (busy) "Checking…" else shown.joinToString(" ")
+        dots.text = when {
+            busy -> "Checking…"
+            entered.isEmpty() -> "– – – –"
+            else -> "●".repeat(entered.length).toList().joinToString(" ")
+        }
+        keys.forEachIndexed { i, key ->
+            val on = i == selected && !busy
+            key.background = roundRect(if (on) Palette.ACCENT else Palette.CELL, context.dpf(8f))
+            key.setTextColor(if (on) Palette.ON_ACCENT else Palette.TEXT)
+        }
+    }
+
+    private fun type(digit: Char) {
+        if (entered.length < MAX) entered.append(digit)
+    }
+
+    private fun submit() {
+        if (entered.length < MIN) {
+            message.setTextColor(Palette.BAD)
+            message.text = "The PIN is at least $MIN digits."
+            draw()
+            return
+        }
+        val pin = entered.toString()
+        entered.clear()
+        busy = true
+        onSubmit(pin)
     }
 
     /** @return whether the key was used. */
@@ -511,33 +549,18 @@ class PinPad(ctx: Context) : FrameLayout(ctx) {
         if (event.action != KeyEvent.ACTION_DOWN || busy) return true
         val code = event.keyCode
         when {
-            code == KeyEvent.KEYCODE_DPAD_UP -> { pending = if (pendingSet) (pending + 1) % 10 else 0; pendingSet = true }
-            code == KeyEvent.KEYCODE_DPAD_DOWN -> { pending = if (pendingSet) (pending + 9) % 10 else 9; pendingSet = true }
-            code == KeyEvent.KEYCODE_DPAD_RIGHT -> if (pendingSet && entered.size < MAX) {
-                entered += pending
-                pendingSet = false
+            code == KeyEvent.KEYCODE_DPAD_UP -> selected = (selected - COLS + KEYS.size) % KEYS.size
+            code == KeyEvent.KEYCODE_DPAD_DOWN -> selected = (selected + COLS) % KEYS.size
+            code == KeyEvent.KEYCODE_DPAD_LEFT -> selected = selected / COLS * COLS + (selected % COLS + COLS - 1) % COLS
+            code == KeyEvent.KEYCODE_DPAD_RIGHT -> selected = selected / COLS * COLS + (selected % COLS + 1) % COLS
+            code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> type('0' + (code - KeyEvent.KEYCODE_0))
+            code == KeyEvent.KEYCODE_DEL -> if (entered.isNotEmpty()) entered.setLength(entered.length - 1)
+            code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER -> when (val k = KEYS[selected]) {
+                DELETE -> if (entered.isNotEmpty()) entered.setLength(entered.length - 1)
+                DONE -> { submit(); return true }
+                else -> type(k[0])
             }
-            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DEL -> when {
-                pendingSet -> pendingSet = false
-                entered.isNotEmpty() -> entered.removeAt(entered.lastIndex)
-            }
-            code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> if (entered.size < MAX) {
-                if (pendingSet) entered += pending
-                entered += code - KeyEvent.KEYCODE_0
-                pendingSet = false
-            }
-            code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER -> {
-                val pin = (entered + if (pendingSet) listOf(pending) else emptyList()).joinToString("")
-                if (pin.length < MIN) {
-                    message.setTextColor(Palette.BAD)
-                    message.text = "The PIN is at least $MIN digits."
-                } else {
-                    busy = true
-                    onSubmit(pin)
-                }
-                return true
-            }
-            code == KeyEvent.KEYCODE_BACK -> hide()
+            code == KeyEvent.KEYCODE_BACK -> { hide(); return true }
             else -> return true
         }
         if (message.currentTextColor == Palette.BAD) showHint() else draw()
@@ -547,6 +570,10 @@ class PinPad(ctx: Context) : FrameLayout(ctx) {
     private companion object {
         const val MIN = 4
         const val MAX = 8
+        const val COLS = 3
+        const val DELETE = "⌫"
+        const val DONE = "OK"
+        val KEYS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", DELETE, "0", DONE)
     }
 }
 
