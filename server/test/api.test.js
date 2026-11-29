@@ -317,6 +317,21 @@ describe("look and layout", () => {
     expect((await call("POST", "/api/tv/layout", { body: { layout: "full" }, headers: { Authorization: "Bearer nope" } })).status).toBe(401);
   });
 
+  it("keeps the last few logs a TV sends, and only from linked TVs", async () => {
+    const venue = await newVenue();
+    const { token, screenId } = await linkTv(venue.id);
+    const auth = { Authorization: `Bearer ${token}` };
+    for (let i = 1; i <= 7; i++) {
+      const r = await call("POST", "/api/tv/log", { body: { version: "1.5.8", log: `log ${i}` }, headers: auth });
+      expect(r.body).toEqual({ saved: true });
+    }
+    const rows = (await env.DB.prepare("SELECT body, app_version FROM tv_logs WHERE screen_id = ? ORDER BY id").bind(screenId).all()).results;
+    expect(rows.map((r) => r.body)).toEqual(["log 3", "log 4", "log 5", "log 6", "log 7"]);
+    expect(rows[0].app_version).toBe("1.5.8");
+    expect((await call("POST", "/api/tv/log", { body: { log: "x" }, headers: { Authorization: "Bearer nope" } })).status).toBe(401);
+    expect((await call("POST", "/api/tv/log", { body: { log: "" }, headers: auth })).status).toBe(400);
+  });
+
   it("rejects colors that aren't #rrggbb", async () => {
     const venue = await newVenue();
     for (const theme of [{ primary: "red", secondary: "#ffffff" }, { primary: "#fff", secondary: "#ffffff" }, "blue"]) {

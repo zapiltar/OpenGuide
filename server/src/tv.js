@@ -154,6 +154,29 @@ export async function setLayout(request, env) {
   return json({ layout: body.layout });
 }
 
+export const LOG_MAX_CHARS = 400_000;
+export const LOGS_KEPT = 5;
+
+/**
+ * Stores the recent log a TV sends when channels won't play. Only the newest part of a long log is kept,
+ * and only the last few logs per screen.
+ */
+export async function saveTvLog(request, env) {
+  const screen = await screenFromToken(request, env);
+  const body = await readJson(request);
+  if (typeof body.log !== "string" || !body.log) throw new HttpError(400, "log must be text");
+  const log = body.log.length > LOG_MAX_CHARS ? body.log.slice(-LOG_MAX_CHARS) : body.log;
+  const version = typeof body.version === "string" ? body.version.slice(0, 20) : null;
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO tv_logs (screen_id, created_at, app_version, body) VALUES (?, ?, ?, ?)")
+      .bind(screen.id, Date.now(), version, log),
+    env.DB.prepare(
+      "DELETE FROM tv_logs WHERE screen_id = ? AND id NOT IN (SELECT id FROM tv_logs WHERE screen_id = ? ORDER BY id DESC LIMIT ?)"
+    ).bind(screen.id, screen.id, LOGS_KEPT),
+  ]);
+  return json({ saved: true });
+}
+
 /** The TV unlinked itself from its own settings, so the screen goes from the bar's list too. */
 export async function unlink(request, env) {
   const screen = await screenFromToken(request, env);

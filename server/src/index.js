@@ -1,7 +1,7 @@
 import { handleAuth } from "./accounts.js";
 import { handleAdmin } from "./admin.js";
 import { HttpError, json } from "./http.js";
-import { feed, liveTv, pairingStatus, setLayout, startPairing, unlink } from "./tv.js";
+import { feed, liveTv, pairingStatus, saveTvLog, setLayout, startPairing, unlink } from "./tv.js";
 import { tvWeather } from "./weather.js";
 import { bingoAction, getBingo, liveBingo } from "./bingo.js";
 
@@ -35,6 +35,7 @@ async function route(request, env, ctx) {
   if (path === "/api/tv/unlink" && method === "POST") return unlink(request, env);
   if (path === "/api/tv/live" && method === "GET") return liveTv(request, env, ctx);
   if (path === "/api/tv/layout" && method === "POST") return setLayout(request, env);
+  if (path === "/api/tv/log" && method === "POST") return saveTvLog(request, env);
   if (path === "/api/tv/weather" && method === "GET") return tvWeather(request, env);
   if (path === "/api/tv/bingo" && method === "GET") return getBingo(request, env);
   if (path === "/api/tv/bingo/live" && method === "GET") return liveBingo(request, env);
