@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.openguide.tv.data.Channel
 import com.openguide.tv.data.isVirtualChannel
@@ -59,23 +60,67 @@ sealed class TuneState {
  */
 @OptIn(UnstableApi::class)
 class TvPlayer(
-    ctx: Context,
+    private val ctx: Context,
     private val repo: Repo,
     private val onState: (TuneState) -> Unit,
     private val onBreakChanged: () -> Unit,
 ) {
 
-    val exo: ExoPlayer = ExoPlayer.Builder(ctx, DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
-        .setLoadControl(
-            DefaultLoadControl.Builder()
-                // Short start and restart thresholds suit channel changing and a short live window.
-                .setBufferDurationsMs(15_000, 30_000, 1_500, 3_000)
-                .build()
-        )
-        .build().apply {
-        playWhenReady = true
-        setHandleAudioBecomingNoisy(true)
+    /** Replaced when the device's video decoder hangs; see [switchToSoftwareVideo]. */
+    var exo: ExoPlayer = buildExo()
+        private set
+
+    /** Told when [exo] is replaced, so the screen can show the new one. */
+    var onNewPlayer: ((ExoPlayer) -> Unit)? = null
+    private val outsideListeners = mutableListOf<Player.Listener>()
+
+    /** Listeners added here stay on whichever player is current. */
+    fun addListener(l: Player.Listener) {
+        outsideListeners += l
+        exo.addListener(l)
     }
+
+    private fun buildExo(): ExoPlayer {
+        val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
+        if (softwareVideo) renderers.setMediaCodecSelector(SOFTWARE_VIDEO_FIRST)
+        return ExoPlayer.Builder(ctx, renderers)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    // Short start and restart thresholds suit channel changing and a short live window.
+                    .setBufferDurationsMs(15_000, 30_000, 1_500, 3_000)
+                    .build()
+            )
+            .build().apply {
+                playWhenReady = true
+                setHandleAudioBecomingNoisy(true)
+                // A software decoder keeps up with 720p on a streaming stick, not reliably with more.
+                if (softwareVideo) trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(1280, 720).build()
+            }
+    }
+
+    /**
+     * Some devices' hardware video decoder can hang while starting, which freezes the whole player
+     * without an error: sound gets ready, the picture never does, and later channels can't even load.
+     * The stuck player can't be recovered, so it's replaced with one that decodes video in software.
+     */
+    private fun switchToSoftwareVideo() {
+        Log.w(TAG, "Video decoder hung on ${channel?.id}; switching to software decoding")
+        softwareVideo = true
+        val old = exo
+        old.removeListener(ownListener)
+        outsideListeners.forEach { old.removeListener(it) }
+        exo = buildExo()
+        exo.addListener(ownListener)
+        outsideListeners.forEach { exo.addListener(it) }
+        onNewPlayer?.invoke(exo)
+        // Its playback thread may never answer; release gives up waiting after half a second.
+        try { old.release() } catch (e: Exception) { Log.w(TAG, "Releasing the stuck player", e) }
+    }
+
+    /** The picture has never started while the sound got ready: the decoder hang described above. */
+    private fun videoDecoderHung(): Boolean =
+        !softwareVideo && !streamPlayed && exo.currentManifest != null && exo.audioFormat != null && exo.videoFormat == null &&
+            exo.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
 
     private val handler = Handler(Looper.getMainLooper())
     private var queue: List<StreamInfo> = emptyList()
@@ -111,6 +156,14 @@ class TvPlayer(
         private set(v) { if (field != v) { field = v; onBreakChanged() } }
 
     private val watchdog = Runnable {
+        val stream = queue.getOrNull(attempt)
+        if (stream != null && videoDecoderHung()) {
+            switchToSoftwareVideo()
+            channel?.let { state = TuneState.Connecting(it, attempt + 1, queue.size) }
+            play(stream)
+            arm(CONNECT_TIMEOUT)
+            return@Runnable
+        }
         lastError = howFarItGot()
         Log.i(TAG, "Timed out on ${channel?.id}, attempt $attempt, played=$streamPlayed: $lastError")
         if (!streamPlayed) fetchOnePiece(failures.size)
@@ -213,8 +266,7 @@ class TvPlayer(
         }
     }
 
-    init {
-        exo.addListener(object : Player.Listener {
+    private val ownListener = object : Player.Listener {
             override fun onPlaybackStateChanged(s: Int) {
                 val ch = channel ?: return
                 when (s) {
@@ -245,7 +297,10 @@ class TvPlayer(
                     restartOrNext()
                 }
             }
-        })
+        }
+
+    init {
+        exo.addListener(ownListener)
         handler.postDelayed(freezeCheck, FREEZE_POLL)
     }
 
@@ -433,6 +488,14 @@ class TvPlayer(
 
     private companion object {
         const val TAG = "TvPlayer"
+
+        /** Kept for as long as the app runs, since a hung decoder stays hung until the device restarts. */
+        var softwareVideo = false
+
+        val SOFTWARE_VIDEO_FIRST = MediaCodecSelector { mime, secure, tunneling ->
+            val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+            if (MimeTypes.isVideo(mime)) all.sortedBy { !it.softwareOnly } else all
+        }
         const val CONNECT_TIMEOUT = 15_000L
         const val STALL_TIMEOUT = 25_000L
         const val REBUFFER_TIMEOUT = 10_000L

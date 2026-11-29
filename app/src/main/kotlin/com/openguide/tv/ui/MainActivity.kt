@@ -1108,7 +1108,8 @@ class MainActivity : Activity() {
     private fun ensurePlayer(): TvPlayer = player ?: TvPlayer(this, repo, ::onTuneState, ::updateBreakLabel).also {
         player = it
         video.player = it.exo
-        it.exo.addListener(object : Player.Listener {
+        it.onNewPlayer = { exo -> video.player = exo }
+        it.addListener(object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (Look.crt) placeVideo()
             }
