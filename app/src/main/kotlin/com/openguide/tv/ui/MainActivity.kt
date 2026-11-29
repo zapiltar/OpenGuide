@@ -397,6 +397,10 @@ class MainActivity : Activity() {
         }
         override fun checkForUpdate() = this@MainActivity.checkForUpdate()
         override fun barMode() = openBarMode()
+        override fun patronMode() {
+            if (bar.feed.value?.staffPin == true) turnOnPatron()
+            else Toast.makeText(this@MainActivity, "Set a staff PIN in Settings on the bar site, then try again.", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

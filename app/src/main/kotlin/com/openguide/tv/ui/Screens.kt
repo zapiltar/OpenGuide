@@ -560,6 +560,7 @@ interface SettingsActions {
     fun calibrateOverscan()
     fun checkForUpdate()
     fun barMode()
+    fun patronMode()
 }
 
 /** Region, display options, refresh, and where the data comes from. Scrolls, as it outgrew a TV screen. */
@@ -591,6 +592,7 @@ class SettingsScreen(
     private val refreshNow = row { repo.refreshAll() }.apply { text = "Refresh channels and listings now" }
     private val update = row { actions.checkForUpdate() }
     private val barRow = row { actions.barMode() }
+    private val patronRow = row { actions.patronMode() }
 
     private val crtMode = row {
         prefs.crtMode = !prefs.crtMode
@@ -642,7 +644,7 @@ class SettingsScreen(
         orientation = VERTICAL
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         val width = if (Look.crt) MATCH else ctx.dp(620)
-        listOf(barRow, region, language, onlyListed, hideDead, dpadSurf, crtMode, crtStretch, crtSignal, crtOverscan, crtOverscanVideo, crtGuideChannel, crtStatic, crtStaticSound, refreshNow, update).forEach {
+        listOf(barRow, patronRow, region, language, onlyListed, hideDead, dpadSurf, crtMode, crtStretch, crtSignal, crtOverscan, crtOverscanVideo, crtGuideChannel, crtStatic, crtStaticSound, refreshNow, update).forEach {
             col.addView(it, LayoutParams(width, ctx.dp(40)).apply { bottomMargin = ctx.dp(4) })
         }
         col.addView(stats, LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(14); bottomMargin = ctx.dp(14) })
@@ -678,6 +680,9 @@ class SettingsScreen(
             !bar.linked -> "Bar mode: Off. Link this TV to a bar"
             else -> "Bar mode: " + listOfNotNull(bar.feed.value?.venue?.name, bar.screenName?.let { "screen “$it”" }).joinToString(", ").ifEmpty { "Linked" }
         }
+        patronRow.visibility = if (bar.available && bar.linked) VISIBLE else GONE
+        patronRow.text = if (bar.feed.value?.staffPin == true) "Patron mode: Off. Turn it on"
+            else "Patron mode: set a staff PIN on the bar site first"
     }
 
     /** @param text a status to show on the update row, or null for its normal label. */
