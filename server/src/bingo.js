@@ -13,7 +13,7 @@ import { screenFromToken } from "./tv.js";
 export const BALLS = 75;
 export const ACTIONS = new Set(["host", "unhost", "call", "undo", "new", "pattern"]);
 /** What wins: any line, a Z, an X, the outside edge, or every number on the card. */
-export const PATTERNS = ["regular", "z", "x", "box", "coverall"];
+export const PATTERNS = ["regular", "z", "x", "box", "corners", "stamp", "n", "windmill", "coverall"];
 
 /** A random number from 1 to 75 that hasn't been called yet, or null when all have been. */
 export function drawNumber(called) {

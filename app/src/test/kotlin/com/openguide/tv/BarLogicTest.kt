@@ -256,6 +256,13 @@ class BarLogicTest {
         assertEquals(16, BingoPattern.BOX.examples.single().size)
         assertFalse(12 in BingoPattern.BOX.examples.single())
         assertEquals(25, BingoPattern.COVERALL.examples.single().size)
+        assertEquals(setOf(0, 4, 20, 24), BingoPattern.FOUR_CORNERS.examples.single())
+        assertEquals(4, BingoPattern.STAMP.examples.size)
+        assertTrue(BingoPattern.STAMP.examples.all { it.size == 4 })
+        assertEquals(13, BingoPattern.N.examples.single().size)
+        assertTrue(setOf(0, 6, 12, 18, 24, 20, 4) .all { it in BingoPattern.N.examples.single() })
+        assertEquals(17, BingoPattern.WINDMILL.examples.single().size)
+        assertFalse(2 in BingoPattern.WINDMILL.examples.single())
         assertEquals(BingoPattern.REGULAR, BingoPattern.of("something new"))
     }
 

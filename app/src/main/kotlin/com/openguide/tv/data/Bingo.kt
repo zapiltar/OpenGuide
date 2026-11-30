@@ -50,6 +50,14 @@ enum class BingoPattern(val id: String, val label: String, val describe: String,
         listOf(setOf(0, 6, 12, 18, 24, 4, 8, 16, 20))),
     BOX("box", "Outer box", "Every square around the edge",
         listOf((0 until 25).filter { it / 5 == 0 || it / 5 == 4 || it % 5 == 0 || it % 5 == 4 }.toSet())),
+    FOUR_CORNERS("corners", "Four corners", "The four corner squares", listOf(setOf(0, 4, 20, 24))),
+    STAMP("stamp", "Postage stamp", "Any 2 by 2 block in a corner", listOf(
+        setOf(0, 1, 5, 6), setOf(3, 4, 8, 9), setOf(18, 19, 23, 24), setOf(15, 16, 20, 21),
+    )),
+    N("n", "The N", "Both outside columns, and corner to corner from top left",
+        listOf((0 until 5).flatMap { listOf(it * 5, it * 5 + 4, it * 6) }.toSet())),
+    WINDMILL("windmill", "Windmill", "A 2 by 2 block in every corner, and the free middle",
+        listOf(setOf(0, 1, 5, 6, 3, 4, 8, 9, 15, 16, 20, 21, 18, 19, 23, 24, 12))),
     COVERALL("coverall", "Coverall", "Every number on the card", listOf((0 until 25).toSet()));
 
     companion object {

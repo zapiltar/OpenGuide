@@ -783,7 +783,7 @@ describe("bingo", () => {
     expect((await bingo(other.token)).body.pattern).toBe("x");
     await bingo(host.token, "call");
     expect((await bingo(host.token, "new")).body).toMatchObject({ called: [], pattern: "x" });
-    for (const p of ["regular", "z", "box", "coverall"]) expect((await set(host.token, p)).body.pattern).toBe(p);
+    for (const p of ["regular", "z", "box", "corners", "stamp", "n", "windmill", "coverall"]) expect((await set(host.token, p)).body.pattern).toBe(p);
   });
 
   /** Opens the live connection as [token]'s TV, collecting what the server sends. */
