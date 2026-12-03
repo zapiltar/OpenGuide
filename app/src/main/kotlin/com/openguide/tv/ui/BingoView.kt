@@ -107,8 +107,10 @@ class BingoView(ctx: Context) : FrameLayout(ctx) {
         val gap = ctx.dp(2)
         for (row in 0 until 5) {
             val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            line.addView(ctx.label("BINGO"[row].toString(), 34f, Palette.ACCENT, bold = true).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(0, MATCH, 1.1f))
+            line.addView(ctx.label("BINGO"[row].toString(), 34f, LETTER_TEXT, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = roundRect(LETTER_COLORS[row], ctx.dpf(8f))
+            }, LinearLayout.LayoutParams(0, MATCH, 1.1f).apply { setMargins(gap, gap, ctx.dp(6), gap) })
             for (col in 0 until 15) {
                 val n = row * 15 + col + 1
                 val cell = ctx.label(n.toString(), 27f, Palette.FAINT, bold = true).apply { gravity = Gravity.CENTER }
@@ -170,14 +172,16 @@ class BingoView(ctx: Context) : FrameLayout(ctx) {
         val radius = context.dpf(6f)
         for (n in 1..BINGO_BALLS) {
             val cell = cells[n] ?: continue
+            // Called numbers take their letter's colour, like a bingo hall's flashboard.
+            val colour = LETTER_COLORS[(n - 1) / 15]
             when {
                 n == last -> {
-                    cell.background = roundRect(Palette.ACCENT, radius, Palette.TEXT, context.dp(3))
-                    cell.setTextColor(Palette.ON_ACCENT)
+                    cell.background = roundRect(colour, radius, Palette.TEXT, context.dp(3))
+                    cell.setTextColor(LETTER_TEXT)
                 }
                 n in called -> {
-                    cell.background = roundRect(Palette.ACCENT, radius)
-                    cell.setTextColor(Palette.ON_ACCENT)
+                    cell.background = roundRect(colour, radius)
+                    cell.setTextColor(LETTER_TEXT)
                 }
                 else -> {
                     cell.background = roundRect(Palette.CELL_EMPTY, radius)
@@ -185,6 +189,10 @@ class BingoView(ctx: Context) : FrameLayout(ctx) {
                 }
             }
         }
+        val ballColour = last?.let { LETTER_COLORS[(it - 1) / 15] } ?: Palette.ACCENT
+        (ball.background as? GradientDrawable)?.setColor(ballColour)
+        ballLetter.setTextColor(if (last == null) Palette.ON_ACCENT else LETTER_TEXT)
+        ballNumber.setTextColor(if (last == null) Palette.ON_ACCENT else LETTER_TEXT)
         if (last == null) {
             ballLetter.text = ""
             ballNumber.text = "?"
@@ -208,5 +216,10 @@ class BingoView(ctx: Context) : FrameLayout(ctx) {
 
     private companion object {
         const val CYCLE_MS = 1_200L
+        /** B blue, I orange, N cream, G green, O yellow, as on a bingo hall's flashboard; dark numbers on all. */
+        val LETTER_COLORS = intArrayOf(
+            0xFF8DB8EC.toInt(), 0xFFF07B3F.toInt(), 0xFFF6F0D8.toInt(), 0xFF8EE05A.toInt(), 0xFFF6D33D.toInt(),
+        )
+        val LETTER_TEXT = 0xFF111111.toInt()
     }
 }
