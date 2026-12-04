@@ -886,13 +886,16 @@ class MainActivity : Activity() {
             return
         }
         val ch = player?.channel
-        val retro = screen == Screen.FULLSCREEN && ch != null && !isVirtualChannel(ch.id) && prefs.retroTv(ch.id) && !framed()
+        val style = ch?.takeIf { screen == Screen.FULLSCREEN && !isVirtualChannel(it.id) && !framed() }
+            ?.let { RetroTvView.Style.of(prefs.retroTv(it.id)) }
+        val retro = style != null
+        style?.let { retroTv.style = it }
         retroTv.visibility = if (retro) View.VISIBLE else View.GONE
         val params: FrameLayout.LayoutParams? = when (screen) {
             Screen.FULLSCREEN -> if (retro) {
                 wasFramed = false
                 // Inside the old TV set's screen.
-                val s = RetroTvView.geometry(frameW.toFloat(), frameH.toFloat()).screen
+                val s = style!!.screenOn(frameW.toFloat(), frameH.toFloat())
                 FrameLayout.LayoutParams(s.width().toInt(), s.height().toInt(), Gravity.TOP or Gravity.START).apply {
                     leftMargin = s.left.toInt(); topMargin = s.top.toInt()
                 }
@@ -1408,7 +1411,7 @@ class MainActivity : Activity() {
             add(PickerItem("crt", crtListLabel(ch)))
             add(PickerItem("subs", "Subtitles: " + if (prefs.subtitles(ch.id)) "On" else "Off"))
             // An old TV set around 4:3 shows. A CRT already is one, and a framed screen has no room for it.
-            if (!Look.crt && !framed()) add(PickerItem("retro", "Old TV look (for 4:3): " + if (prefs.retroTv(ch.id)) "On" else "Off"))
+            if (!Look.crt && !framed()) add(PickerItem("retro", "Old TV look (for 4:3): " + (RetroTvView.Style.of(prefs.retroTv(ch.id))?.label ?: "Off")))
             if (Look.crt) {
                 add(PickerItem("picture", "Picture: " + prefs.channelStretch(ch.id).label))
                 add(PickerItem("crop", "Crop black bars"))
@@ -1427,10 +1430,7 @@ class MainActivity : Activity() {
                 "fav" -> toggleFavorite(ch)
                 "crt" -> toggleCrtList(ch)
                 "subs" -> toggleSubtitles(ch)
-                "retro" -> {
-                    prefs.setRetroTv(ch.id, !prefs.retroTv(ch.id))
-                    placeVideo()
-                }
+                "retro" -> pickRetroTv(ch)
                 "picture" -> pickPicture(ch)
                 "crop" -> prefs.channelCrop(ch.id).let { (x, y) -> cropper.show(x, y) }
                 "prev" -> goToPreviousChannel()
@@ -1500,6 +1500,15 @@ class MainActivity : Activity() {
         val items = CrtStretch.entries.map { PickerItem(it.name, it.label) }
         picker.show("Picture for ${ch.name}", items, prefs.channelStretch(ch.id).name) {
             prefs.setChannelStretch(ch.id, CrtStretch.valueOf(it.id))
+            placeVideo()
+        }
+    }
+
+    private fun pickRetroTv(ch: Channel) {
+        val items = listOf(PickerItem("off", "Off")) + RetroTvView.Style.entries.map { PickerItem(it.id, it.label) }
+        val current = RetroTvView.Style.of(prefs.retroTv(ch.id))?.id ?: "off"
+        picker.show("Old TV look", items, current, focus = current) {
+            prefs.setRetroTv(ch.id, it.id.takeIf { id -> id != "off" })
             placeVideo()
         }
     }

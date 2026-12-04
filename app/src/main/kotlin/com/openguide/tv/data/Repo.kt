@@ -116,9 +116,11 @@ class Prefs(ctx: Context) {
     fun setChannelCrop(channel: String, x: Int, y: Int) = p.edit().putString("crop_$channel", "$x,$y").apply()
     fun subtitles(channel: String): Boolean = p.getBoolean("subtitles_$channel", false)
     fun setSubtitles(channel: String, on: Boolean) = p.edit().putBoolean("subtitles_$channel", on).apply()
-    /** Whether a channel is shown inside an old TV set, for 4:3 shows. */
-    fun retroTv(channel: String): Boolean = p.getBoolean("retro_tv_$channel", false)
-    fun setRetroTv(channel: String, on: Boolean) = p.edit().putBoolean("retro_tv_$channel", on).apply()
+    /** Which old TV set a channel is shown inside, for 4:3 shows ("wood" or "black"), or null for none. */
+    fun retroTv(channel: String): String? =
+        p.getString("retro_style_$channel", null) ?: if (p.getBoolean("retro_tv_$channel", false)) "wood" else null
+    fun setRetroTv(channel: String, style: String?) =
+        p.edit().putString("retro_style_$channel", style ?: "off").remove("retro_tv_$channel").apply()
 
     fun goodStream(channel: String): String? = p.getString("good_$channel", null)
     fun setGoodStream(channel: String, url: String) = p.edit().putString("good_$channel", url).apply()
