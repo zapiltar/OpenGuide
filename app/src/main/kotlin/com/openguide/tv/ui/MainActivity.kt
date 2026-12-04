@@ -113,6 +113,7 @@ class MainActivity : Activity() {
     private lateinit var shell: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var video: PlayerView
+    private lateinit var retroTv: RetroTvView
     private lateinit var videoStatus: TextView
     private lateinit var picker: PickerOverlay
     private lateinit var calibrator: OverscanOverlay
@@ -292,6 +293,8 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         root.addView(video, FrameLayout.LayoutParams(0, 0))
+        retroTv = RetroTvView(this).apply { visibility = View.GONE }
+        root.addView(retroTv, FrameLayout.LayoutParams(MATCH, MATCH))
         videoStatus = label(size = 13f, color = Palette.MUTED, lines = 6).apply {
             gravity = Gravity.CENTER
             setPadding(dp(8), 0, dp(8), 0)
@@ -882,8 +885,18 @@ class MainActivity : Activity() {
             placeVideoCrt()
             return
         }
+        val ch = player?.channel
+        val retro = screen == Screen.FULLSCREEN && ch != null && !isVirtualChannel(ch.id) && prefs.retroTv(ch.id) && !framed()
+        retroTv.visibility = if (retro) View.VISIBLE else View.GONE
         val params: FrameLayout.LayoutParams? = when (screen) {
-            Screen.FULLSCREEN -> if (framed().also { wasFramed = it }) {
+            Screen.FULLSCREEN -> if (retro) {
+                wasFramed = false
+                // Inside the old TV set's screen.
+                val s = RetroTvView.geometry(frameW.toFloat(), frameH.toFloat()).screen
+                FrameLayout.LayoutParams(s.width().toInt(), s.height().toInt(), Gravity.TOP or Gravity.START).apply {
+                    leftMargin = s.left.toInt(); topMargin = s.top.toInt()
+                }
+            } else if (framed().also { wasFramed = it }) {
                 FrameLayout.LayoutParams((frameW * BarFrameView.VIDEO_SHARE).toInt(), (frameH * BarFrameView.VIDEO_SHARE).toInt(), Gravity.TOP or Gravity.END)
             } else {
                 FrameLayout.LayoutParams(MATCH, MATCH)
@@ -1394,6 +1407,8 @@ class MainActivity : Activity() {
             add(PickerItem("fav", if (isFav) "Remove from favorites" else "Add to favorites"))
             add(PickerItem("crt", crtListLabel(ch)))
             add(PickerItem("subs", "Subtitles: " + if (prefs.subtitles(ch.id)) "On" else "Off"))
+            // An old TV set around 4:3 shows. A CRT already is one, and a framed screen has no room for it.
+            if (!Look.crt && !framed()) add(PickerItem("retro", "Old TV look (for 4:3): " + if (prefs.retroTv(ch.id)) "On" else "Off"))
             if (Look.crt) {
                 add(PickerItem("picture", "Picture: " + prefs.channelStretch(ch.id).label))
                 add(PickerItem("crop", "Crop black bars"))
@@ -1412,6 +1427,10 @@ class MainActivity : Activity() {
                 "fav" -> toggleFavorite(ch)
                 "crt" -> toggleCrtList(ch)
                 "subs" -> toggleSubtitles(ch)
+                "retro" -> {
+                    prefs.setRetroTv(ch.id, !prefs.retroTv(ch.id))
+                    placeVideo()
+                }
                 "picture" -> pickPicture(ch)
                 "crop" -> prefs.channelCrop(ch.id).let { (x, y) -> cropper.show(x, y) }
                 "prev" -> goToPreviousChannel()
