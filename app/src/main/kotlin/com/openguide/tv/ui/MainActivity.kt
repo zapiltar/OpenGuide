@@ -891,6 +891,9 @@ class MainActivity : Activity() {
         val retro = style != null
         style?.let { retroTv.style = it }
         retroTv.visibility = if (retro) View.VISIBLE else View.GONE
+        // Most 4:3 shows arrive as a 16:9 picture with black bars at the sides. Filling the set's 4:3 screen
+        // crops exactly those bars; a picture that really is 4:3 just fills it. The set covers any overflow.
+        video.resizeMode = if (retro) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         val params: FrameLayout.LayoutParams? = when (screen) {
             Screen.FULLSCREEN -> if (retro) {
                 wasFramed = false
