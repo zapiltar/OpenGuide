@@ -25,7 +25,7 @@ class RetroTvView(ctx: Context) : View(ctx) {
      * isn't solid, out to the far edge of the dark rim the photo fades in over it.
      */
     enum class Style(val id: String, val label: String, val drawable: Int, val width: Int, val height: Int, val screen: Rect) {
-        WOOD("wood", "Wood console", R.drawable.retro_tv_wood, 1920, 1080, Rect(319, 135, 1345, 891)),
+        WOOD("wood", "Wood console", R.drawable.retro_tv_wood, 1920, 1080, Rect(281, 118, 1367, 968)),
         BLACK("black", "Black set", R.drawable.retro_tv_black, 1920, 1080, Rect(296, 33, 1628, 1047));
 
         /** Where the photo goes on a [w] by [h] screen: as big as fits, in the middle. */
