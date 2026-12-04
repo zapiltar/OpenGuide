@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
@@ -22,12 +21,12 @@ import com.openguide.tv.R
  */
 class RetroTvView(ctx: Context) : View(ctx) {
     /**
-     * A TV set. [screen] is where the picture shows through, in the photo's pixels, out to where its
-     * dark rim fades.
+     * A TV set. [screen] is where the picture shows through, in the photo's pixels: every pixel that
+     * isn't solid, out to the far edge of the dark rim the photo fades in over it.
      */
     enum class Style(val id: String, val label: String, val drawable: Int, val width: Int, val height: Int, val screen: Rect) {
-        WOOD("wood", "Wood console", R.drawable.retro_tv_wood, 690, 431, Rect(100, 56, 494, 351)),
-        BLACK("black", "Black set", R.drawable.retro_tv_black, 1920, 1080, Rect(299, 36, 1625, 1044));
+        WOOD("wood", "Wood console", R.drawable.retro_tv_wood, 1920, 1080, Rect(319, 135, 1345, 891)),
+        BLACK("black", "Black set", R.drawable.retro_tv_black, 1920, 1080, Rect(296, 33, 1628, 1047));
 
         /** Where the photo goes on a [w] by [h] screen: as big as fits, in the middle. */
         fun placeOn(w: Float, h: Float): RectF {
@@ -81,10 +80,8 @@ class RetroTvView(ctx: Context) : View(ctx) {
         canvas.drawRect(0f, at.top, at.left, at.bottom, fill)
         canvas.drawRect(at.right, at.top, w, at.bottom, fill)
 
-        // Over the picture: scanlines, darker corners and the glass, under the set's own rim.
-        val radius = screen.height() * 0.06f
-        canvas.save()
-        canvas.clipPath(Path().apply { addRoundRect(screen, radius, radius, Path.Direction.CW) })
+        // Over the whole picture, right into the corners: scanlines, darker corners and the glass. The
+        // photo goes on top, so its rim decides the screen's shape.
         fill.color = Color.argb(70, 0, 0, 0)
         val period = maxOf(3f, h / 360f)
         var line = screen.top
@@ -99,7 +96,6 @@ class RetroTvView(ctx: Context) : View(ctx) {
             Color.argb(30, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         canvas.drawRect(screen, fill)
         fill.shader = null
-        canvas.restore()
 
         canvas.drawBitmap(bmp, null, at, photo)
     }
